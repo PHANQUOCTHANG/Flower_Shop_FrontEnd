@@ -9,6 +9,20 @@ import {
 } from "@/features/profile/constants/profile.constants";
 import { MyOrder } from "@/types/profile";
 
+const PAYMENT_METHOD_LABEL: Record<string, string> = {
+  cod: "Thanh toán khi nhận hàng",
+  bank: "Chuyển khoản ngân hàng",
+  vnpay: "VNPay",
+  zalopay: "ZaloPay",
+};
+
+const PAYMENT_STATUS_LABEL: Record<string, string> = {
+  unpaid: "Chưa thanh toán",
+  paid: "Đã thanh toán",
+  refund_pending: "Chờ hoàn tiền",
+  refunded: "Đã hoàn tiền",
+};
+
 interface OrdersTableProps {
   orders: MyOrder[];
   onViewOrder: (orderId: string) => void;
@@ -61,8 +75,8 @@ export const OrdersTable: FC<OrdersTableProps> = ({ orders, onViewOrder }) => {
             {/* 1. Order Details */}
             <div className="flex-1 min-w-0 flex flex-col gap-1 sm:gap-1.5">
               <div className="flex items-center gap-2 mb-1">
-                <span className="text-xs font-bold text-[#EE2B5B] uppercase tracking-wider">
-                  #{order.id.slice(-8).toUpperCase()}
+                <span className="text-xs font-bold text-[#EE2B5B] uppercase tracking-wider font-mono">
+                  {order.orderCode}
                 </span>
                 <StatusBadge status={order.status} />
               </div>
@@ -79,7 +93,12 @@ export const OrdersTable: FC<OrdersTableProps> = ({ orders, onViewOrder }) => {
                 </div>
                 <div className="flex items-center gap-1.5">
                   <Package size={14} className="opacity-70" />
-                  <span>{order.paymentMethod === "cod" ? "Thanh toán khi nhận hàng" : "Chuyển khoản / Ví"}</span>
+                  <span>{PAYMENT_METHOD_LABEL[order.paymentMethod ?? ""] || "Chuyển khoản / Ví"}</span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <span className={order.paymentStatus === "paid" ? "text-emerald-600 font-semibold" : order.paymentStatus === "refund_pending" ? "text-purple-600 font-semibold" : ""}>
+                    {PAYMENT_STATUS_LABEL[order.paymentStatus] ?? order.paymentStatus}
+                  </span>
                 </div>
               </div>
             </div>

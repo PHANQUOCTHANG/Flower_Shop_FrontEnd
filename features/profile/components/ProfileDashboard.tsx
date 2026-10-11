@@ -222,8 +222,8 @@ export const ProfileDashboard: FC<ProfileDashboardProps> = ({
                   {/* 1. Order Details */}
                   <div className="flex-1 min-w-0 flex flex-col gap-1 sm:gap-1.5">
                     <div className="flex items-center gap-2 mb-1">
-                      <span className="text-xs font-bold text-[#EE2B5B] uppercase tracking-wider">
-                        #{order.id.slice(-8).toUpperCase()}
+                      <span className="text-xs font-bold text-[#EE2B5B] uppercase tracking-wider font-mono">
+                        {order.orderCode}
                       </span>
                       <span
                         className={`inline-flex items-center px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider ${statusConfig.styles}`}

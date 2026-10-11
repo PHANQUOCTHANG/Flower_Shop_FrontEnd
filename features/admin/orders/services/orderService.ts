@@ -1,24 +1,20 @@
 import api from "@/lib/axios";
 import { ApiResponse, PaginationMeta } from "@/types/response";
-import { OrderResponse } from "@/types/order";
+import { OrderResponse, OrderStatusValue, PaymentStatusValue } from "@/types/order";
 
 export interface GetOrdersParams {
   page?: number;
   limit?: number;
   search?: string;
   sort?: "newest" | "oldest" | "price-asc" | "price-desc";
-  status?: "pending" | "processing" | "completed" | "cancelled";
-  paymentStatus?: "paid" | "unpaid";
+  status?: OrderStatusValue;
+  paymentStatus?: PaymentStatusValue;
+  paymentMethod?: string;
   dateFrom?: string;
   dateTo?: string;
 }
 
-export interface OrderStatusCounts {
-  pending: number;
-  processing: number;
-  completed: number;
-  cancelled: number;
-}
+export type OrderStatusCounts = Partial<Record<OrderStatusValue | "refund_pending", number>>;
 
 interface OrdersMeta extends PaginationMeta {
   statusCounts?: OrderStatusCounts;
@@ -36,10 +32,14 @@ interface OrdersListResponse {
   meta?: OrdersMeta;
 }
 
+const unwrap = <T>(res: { data: ApiResponse<T> }, fallbackMessage: string): T => {
+  if (res.data.status !== "success") {
+    throw new Error(res.data.message || fallbackMessage);
+  }
+  return res.data.data;
+};
+
 export const orderService = {
-  /**
-   * Lấy danh sách tất cả đơn hàng
-   */
   async getOrders(params?: GetOrdersParams): Promise<OrdersListResponse> {
     const res = await api.get<ApiResponse<OrderResponse[]>>("/orders", {
       params: {
@@ -48,18 +48,17 @@ export const orderService = {
         ...(params?.search && { search: params.search }),
         ...(params?.status && { status: params.status }),
         ...(params?.paymentStatus && { paymentStatus: params.paymentStatus }),
+        ...(params?.paymentMethod && { paymentMethod: params.paymentMethod }),
         ...(params?.dateFrom && { dateFrom: params.dateFrom }),
         ...(params?.dateTo && { dateTo: params.dateTo }),
         ...(params?.sort && { sort: params.sort }),
       },
     });
 
-    if (res.data.status !== "success") {
-      throw new Error(res.data.message || "Failed to fetch orders");
-    }
+    const orders = unwrap(res, "Không tải được danh sách đơn hàng") ?? [];
 
     return {
-      orders: res.data.data ?? [],
+      orders,
       pagination: {
         total: res.data.meta?.total ?? 0,
         page: res.data.meta?.page ?? 1,
@@ -71,74 +70,39 @@ export const orderService = {
     };
   },
 
-  /**
-   * Lấy chi tiết một đơn hàng
-   */
   async getOrderById(orderId: string): Promise<OrderResponse> {
     const res = await api.get<ApiResponse<OrderResponse>>(`/orders/${orderId}`);
-
-
-    if (res.data.status !== "success") {
-      throw new Error(res.data.message || "Failed to fetch order");
-    }
-
-    return res.data.data ?? ({} as OrderResponse);
+    return unwrap(res, "Không tải được đơn hàng");
   },
 
-  /**
-   * Cập nhật trạng thái đơn hàng
-   */
-  async updateOrderStatus(
-    orderId: string,
-    status: string,
-  ): Promise<OrderResponse> {
-    const res = await api.patch<ApiResponse<OrderResponse>>(
-      `/orders/${orderId}`,
-      {
-        status,
-      },
-    );
-
-    if (res.data.status !== "success") {
-      throw new Error(res.data.message || "Failed to update order status");
-    }
-
-    return res.data.data ?? ({} as OrderResponse);
+  async updateOrderStatus(orderId: string, status: string): Promise<OrderResponse> {
+    const res = await api.patch<ApiResponse<OrderResponse>>(`/orders/${orderId}`, { status });
+    return unwrap(res, "Không cập nhật được trạng thái đơn hàng");
   },
 
-  /**
-   * Cập nhật trạng thái thanh toán
-   */
-  async updatePaymentStatus(
-    orderId: string,
-    paymentStatus: string,
-  ): Promise<OrderResponse> {
-    const res = await api.patch<ApiResponse<OrderResponse>>(
-      `/admin/orders/${orderId}`,
-      {
-        paymentStatus,
-      },
-    );
-
-    if (res.data.status !== "success") {
-      throw new Error(res.data.message || "Failed to update payment status");
-    }
-
-    return res.data.data ?? ({} as OrderResponse);
+  // Khách tự huỷ (pending_payment / pending)
+  async cancelOrder(orderId: string, reason?: string): Promise<OrderResponse> {
+    const res = await api.patch<ApiResponse<OrderResponse>>(`/orders/${orderId}/cancel`, {
+      reason: reason || undefined,
+    });
+    return unwrap(res, "Không huỷ được đơn hàng");
   },
 
-  /**
-   * Khách hàng tự hủy đơn hàng
-   */
-  async cancelOrder(orderId: string): Promise<OrderResponse> {
-    const res = await api.patch<ApiResponse<OrderResponse>>(
-      `/orders/${orderId}/cancel`
-    );
+  // Admin/Staff huỷ kèm lý do
+  async adminCancelOrder(orderId: string, reason: string): Promise<OrderResponse> {
+    const res = await api.patch<ApiResponse<OrderResponse>>(`/orders/${orderId}/admin-cancel`, { reason });
+    return unwrap(res, "Không huỷ được đơn hàng");
+  },
 
-    if (res.data.status !== "success") {
-      throw new Error(res.data.message || "Failed to cancel order");
-    }
+  // Admin ghi nhận đã thu tiền / đã hoàn tiền
+  async updatePayment(orderId: string, action: "mark_paid" | "mark_refunded", note?: string): Promise<OrderResponse> {
+    const res = await api.patch<ApiResponse<OrderResponse>>(`/orders/${orderId}/payment`, { action, note });
+    return unwrap(res, "Không cập nhật được thanh toán");
+  },
 
-    return res.data.data ?? ({} as OrderResponse);
+  // Khách thanh toán lại đơn online đang chờ
+  async retryPayment(orderId: string): Promise<{ paymentUrl: string; order: OrderResponse }> {
+    const res = await api.post<ApiResponse<{ paymentUrl: string; order: OrderResponse }>>(`/orders/${orderId}/pay`);
+    return unwrap(res, "Không tạo được liên kết thanh toán");
   },
 };

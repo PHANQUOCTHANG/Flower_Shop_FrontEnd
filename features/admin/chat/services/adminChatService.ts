@@ -135,12 +135,20 @@ export const adminChatService = {
   // Gửi tin nhắn phản hồi cho khách hàng
   async sendMessage(
     chatId: string,
-    { content }: SendMessageRequest,
+    payload: SendMessageRequest,
   ): Promise<Message> {
     try {
+      // Gửi đủ payload media — chỉ gửi content làm file đính kèm của admin bị rơi
       const response = await api.post<ApiResponse<Message>>(
         `/chats/${chatId}/messages`,
-        { content },
+        {
+          content: payload.content || undefined,
+          mediaUrl: payload.mediaUrl,
+          mediaPublicId: payload.mediaPublicId,
+          mediaType: payload.mediaType,
+          mediaName: payload.mediaName,
+          mediaSize: payload.mediaSize,
+        },
       );
 
       const message = response.data.data;

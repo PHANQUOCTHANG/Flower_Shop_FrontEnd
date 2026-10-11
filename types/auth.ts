@@ -58,13 +58,12 @@ export interface VerifyOtpRequest {
 }
 
 export interface VerifyOtpResponse {
-  message: string;
-  token?: string;
+  // Token dùng một lần cho bước đặt lại mật khẩu (hết hạn sau 15 phút)
+  resetToken: string;
 }
 
 export interface ResetPasswordRequest {
-  email: string;
-  otp: string;
+  resetToken: string;
   newPassword: string;
 }
 

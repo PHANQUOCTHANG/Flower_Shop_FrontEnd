@@ -55,7 +55,7 @@ export function ProductPickerModal({
           <h2 className="text-base font-black text-slate-900 uppercase tracking-tight">
             Thêm sản phẩm vào chiến dịch
           </h2>
-          <button onClick={onClose} className="p-1.5 text-slate-400 hover:bg-slate-100 rounded-lg transition-colors">
+          <button type="button" onClick={onClose} className="p-1.5 text-slate-400 hover:bg-slate-100 rounded-lg transition-colors">
             <X size={20} />
           </button>
         </div>
@@ -97,6 +97,7 @@ export function ProductPickerModal({
               const isSelected = selectedProductIds.includes(product.id);
               return (
                 <button
+                  type="button"
                   key={product.id}
                   disabled={isSelected}
                   onClick={() => onSelect(product)}
@@ -124,6 +125,7 @@ export function ProductPickerModal({
 
         <div className="p-4 border-t border-slate-200 flex justify-end">
           <button
+            type="button"
             onClick={onClose}
             className="px-5 py-2.5 bg-[#13ec5b] text-[#102216] rounded-xl text-sm font-black hover:scale-105 active:scale-95 transition-all"
           >

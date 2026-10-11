@@ -82,6 +82,9 @@ const validatePassword = (password: string): string | null => {
   if (password.length > 255) {
     return "Mật khẩu quá dài";
   }
+  if (!/[A-Za-z]/.test(password) || !/[0-9]/.test(password)) {
+    return "Mật khẩu phải có cả chữ và số";
+  }
   return null;
 };
 
@@ -124,6 +127,8 @@ export const useForgotPassword = (): UseForgotPasswordReturn => {
   const [newPassword, setNewPassword] = useState<string>("");
   const [confirmPassword, setConfirmPassword] = useState<string>("");
   const [timer, setTimer] = useState<number>(59);
+  // Token dùng một lần nhận được sau khi xác thực OTP — bắt buộc ở bước đặt mật khẩu
+  const [resetToken, setResetToken] = useState<string>("");
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [error, setError] = useState<ForgotPasswordError | null>(null);
   const [showPassword, setShowPassword] = useState({
@@ -207,10 +212,15 @@ export const useForgotPassword = (): UseForgotPasswordReturn => {
     setIsSubmitting(true);
 
     try {
-      await verifyOtp({
+      const result = await verifyOtp({
         email: email.toLowerCase().trim(),
         otp: otp.join(""),
       });
+
+      if (!result?.resetToken) {
+        throw new Error("Không nhận được phiên đặt lại mật khẩu, vui lòng thử lại");
+      }
+      setResetToken(result.resetToken);
 
       // Chuyển sang bước reset password
       setNewPassword("");
@@ -246,12 +256,15 @@ export const useForgotPassword = (): UseForgotPasswordReturn => {
 
     setIsSubmitting(true);
 
+    if (!resetToken) {
+      setError({ message: "Phiên đặt lại mật khẩu đã hết hạn, vui lòng xác thực OTP lại" });
+      setStep("otp");
+      return;
+    }
+
     try {
-      await resetPassword({
-        email: email.toLowerCase().trim(),
-        otp: otp.join(""),
-        newPassword,
-      });
+      await resetPassword({ resetToken, newPassword });
+      setResetToken("");
 
       // Chuyển sang bước success
       setStep("success");
@@ -296,6 +309,8 @@ export const useForgotPassword = (): UseForgotPasswordReturn => {
     } else if (step === "reset") {
       setNewPassword("");
       setConfirmPassword("");
+      setResetToken("");
+      setOtp(new Array(6).fill(""));
       setStep("otp");
     }
     else router.push("/login");

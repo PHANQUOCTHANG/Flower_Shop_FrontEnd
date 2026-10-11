@@ -1,6 +1,7 @@
 import React from "react";
 import { ShieldCheck, Heart } from "lucide-react";
 import { formatCurrency } from "@/utils/format";
+import { getEffectivePrice, hasActiveSale } from "@/utils/price";
 import { CartItemResponse } from "@/features/cart/types/cart";
 import { useSettingStore } from "@/stores/setting.store";
 import { OptimizedImage } from "@/components/ui/OptimizedImage";
@@ -20,7 +21,6 @@ export const OrderSummaryCheckout: React.FC<OrderSummaryCheckoutProps> = ({
   total,
   onConfirmOrder,
   isLoading = false,
-  paymentMethod,
 }) => {
   const settings = useSettingStore((s) => s.settings);
   const shopPhone = settings?.shopConfig?.phone || "1900 6868";
@@ -56,7 +56,12 @@ export const OrderSummaryCheckout: React.FC<OrderSummaryCheckoutProps> = ({
                   Số lượng: {item.quantity}
                 </p>
                 <p className="text-[14px] font-bold text-gray-900">
-                  {formatCurrency(item.product.price)}
+                  {formatCurrency(getEffectivePrice(item.product))}
+                  {hasActiveSale(item.product) && (
+                    <span className="ml-2 text-[11px] text-gray-400 line-through font-medium">
+                      {formatCurrency(item.product.price)}
+                    </span>
+                  )}
                 </p>
               </div>
             </div>
@@ -77,14 +82,6 @@ export const OrderSummaryCheckout: React.FC<OrderSummaryCheckoutProps> = ({
             <span className="font-bold text-gray-800">Miễn phí</span>
           </div>
 
-          {paymentMethod === "bank" && (
-            <div className="flex justify-between items-center text-[13px]">
-              <span className="text-gray-400">Khuyến mãi chuyển khoản (-5%)</span>
-              <span className="font-bold text-[#EE2B5B]">
-                - {formatCurrency(subtotal * 0.05)}
-              </span>
-            </div>
-          )}
 
           {/* Tổng cộng */}
           <div className="pt-5 mt-2 border-t border-gray-100">
@@ -93,7 +90,7 @@ export const OrderSummaryCheckout: React.FC<OrderSummaryCheckoutProps> = ({
                 Tổng thanh toán
               </span>
               <p className="text-[22px] font-black text-[#EE2B5B]">
-                {formatCurrency(paymentMethod === "bank" ? subtotal * 0.95 : subtotal)}
+                {formatCurrency(total)}
               </p>
             </div>
           </div>

@@ -26,6 +26,11 @@ export function useOrdersPageLogic() {
   const [appliedFilters, setAppliedFilters] = useState(filters);
   const [currentPage, setCurrentPage] = useState(1);
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
+  // Thông báo kết quả thao tác (lỗi chuyển trạng thái từ backend, v.v.)
+  const [actionMessage, setActionMessage] = useState<{
+    type: "success" | "error";
+    text: string;
+  } | null>(null);
 
   // Fetch orders
   const {
@@ -40,7 +45,7 @@ export function useOrdersPageLogic() {
     limit: 10,
     search: appliedFilters.search || undefined,
     status:
-      appliedFilters.status === "all"
+      appliedFilters.status === "all" || appliedFilters.status === "refund_pending"
         ? undefined
         : (appliedFilters.status as GetOrdersParams["status"]),
     paymentStatus:
@@ -93,8 +98,12 @@ export function useOrdersPageLogic() {
 
   const handleStatusChange = useCallback(
     (newStatus: string) => {
-      const status = newStatus === "Tất cả" ? "all" : newStatus.toLowerCase();
-      const nextFilters = { ...filters, status };
+      const value = newStatus === "Tất cả" ? "all" : newStatus.toLowerCase();
+      // Tab "Cần hoàn tiền" lọc theo trạng thái thanh toán, không theo trạng thái đơn
+      const nextFilters =
+        value === "refund_pending"
+          ? { ...filters, status: "refund_pending", paymentStatus: "refund_pending" }
+          : { ...filters, status: value, paymentStatus: filters.paymentStatus === "refund_pending" ? "all" : filters.paymentStatus };
       setFilters(nextFilters);
       setAppliedFilters(nextFilters);
       setCurrentPage(1);
@@ -143,10 +152,21 @@ export function useOrdersPageLogic() {
 
   const handleStatusUpdate = useCallback(
     (orderId: string, status: string) => {
+      setActionMessage(null);
       updateStatus(
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        { orderId, status: status as any },
-        { onSuccess: () => refetch() }
+        { orderId, status },
+        {
+          onSuccess: () => {
+            setActionMessage({ type: "success", text: "Cập nhật trạng thái đơn hàng thành công" });
+            refetch();
+          },
+          onError: (err: Error) => {
+            setActionMessage({
+              type: "error",
+              text: err.message || "Không thể cập nhật trạng thái đơn hàng",
+            });
+          },
+        }
       );
     },
     [updateStatus, refetch]
@@ -161,21 +181,19 @@ export function useOrdersPageLogic() {
   );
 
   const tabs = useMemo(() => {
-    const counts = meta?.statusCounts || {
-      pending: 0,
-      processing: 0,
-      completed: 0,
-      cancelled: 0,
-    };
-    const total =
-      counts.pending + counts.processing + counts.completed + counts.cancelled;
+    const counts: Record<string, number> = meta?.statusCounts || {};
+    const get = (key: string) => counts[key] ?? 0;
+    const total = Object.values(counts).reduce((sum, n) => sum + (n ?? 0), 0);
 
     return [
       { name: "Tất cả", value: "all", count: total },
-      { name: "Chờ xử lý", value: OrderStatus.PENDING, count: counts.pending },
-      { name: "Đang giao", value: OrderStatus.PROCESSING, count: counts.processing },
-      { name: "Đã giao", value: OrderStatus.COMPLETED, count: counts.completed },
-      { name: "Đã hủy", value: OrderStatus.CANCELLED, count: counts.cancelled },
+      { name: "Chờ thanh toán", value: OrderStatus.PENDING_PAYMENT, count: get("pending_payment") },
+      { name: "Chờ xác nhận", value: OrderStatus.PENDING, count: get("pending") },
+      { name: "Đang xử lý", value: OrderStatus.PROCESSING, count: get("processing") },
+      { name: "Đang giao", value: OrderStatus.SHIPPING, count: get("shipping") },
+      { name: "Hoàn tất", value: OrderStatus.COMPLETED, count: get("completed") },
+      { name: "Đã hủy", value: OrderStatus.CANCELLED, count: get("cancelled") },
+      { name: "Cần hoàn tiền", value: "refund_pending", count: get("refund_pending") },
     ];
   }, [meta?.statusCounts]);
 
@@ -190,10 +208,12 @@ export function useOrdersPageLogic() {
       ordersLoading,
       fetching,
       tabs,
+      actionMessage,
     },
     actions: {
       setFilters,
       setSelectedOrderId,
+      setActionMessage,
       handleStatusChange,
       handleApplyFilter,
       handleClearFilter,

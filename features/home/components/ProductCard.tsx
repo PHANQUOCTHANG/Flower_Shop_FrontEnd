@@ -15,6 +15,7 @@ import { OptimizedImage } from "@/components/ui/OptimizedImage";
 import Alert from "@/components/ui/Alert";
 import { createPortal } from "react-dom";
 import { WishlistButton } from "@/features/wishlist/components/WishlistButton";
+import { getEffectivePrice, getStrikePrice, formatVnd } from "@/utils/price";
 
 export default function ProductCard({ product }: { product: Product }) {
   const router = useRouter();
@@ -135,11 +136,11 @@ export default function ProductCard({ product }: { product: Product }) {
           )}
           <div className="flex items-center gap-1 sm:gap-2 mb-3 mt-1 flex-wrap">
             <span className="text-[#1b0d11] font-black text-sm sm:text-base">
-              {parseInt(String(product.price)).toLocaleString("vi-VN")}đ
+              {formatVnd(getEffectivePrice(product))}
             </span>
-            {product.comparePrice && (
+            {getStrikePrice(product) && (
               <span className="text-gray-400 text-[9px] sm:text-xs line-through">
-                {parseInt(String(product.comparePrice)).toLocaleString("vi-VN")}đ
+                {formatVnd(getStrikePrice(product)!)}
               </span>
             )}
           </div>

@@ -2,6 +2,7 @@ import React from "react";
 import { Product } from "../types";
 import { formatCurrency } from "../../../utils/format";
 import { Star, Tag } from "lucide-react";
+import { SafeHtml } from "@/components/ui/SafeHtml";
 
 interface ProductInfoProps {
   product: Product;
@@ -99,14 +100,9 @@ export const ProductInfo: React.FC<ProductInfoProps> = ({ product }) => {
 
       {/* Mô tả ngắn */}
       {(product.shortDescription || product.description) && (
-        <div
+        <SafeHtml
           className="text-[15px] text-gray-500 leading-relaxed prose prose-sm max-w-none prose-p:my-1"
-          dangerouslySetInnerHTML={{
-            __html:
-              product.shortDescription ||
-              product.description ||
-              "",
-          }}
+          html={product.shortDescription || product.description || ""}
         />
       )}
     </div>

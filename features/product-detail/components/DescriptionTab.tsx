@@ -1,6 +1,7 @@
 import React from "react";
 import { Info } from "lucide-react";
 import { Product } from "../types";
+import { SafeHtml } from "@/components/ui/SafeHtml";
 
 interface DescriptionTabProps {
  product: Product;
@@ -18,9 +19,9 @@ export const DescriptionTab: React.FC<DescriptionTabProps> = ({ product }) => {
  <Info className="w-5 h-5 text-[#13ec5b]" />
  Về mẫu hoa này
  </h4>
- <div
+ <SafeHtml
  className="text-gray-600 leading-relaxed prose prose-sm max-w-none"
- dangerouslySetInnerHTML={{ __html: product.description }}
+ html={product.description}
  />
  </div>
  )}

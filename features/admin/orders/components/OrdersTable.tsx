@@ -2,6 +2,7 @@ import React from "react";
 import { Eye, ChevronRight } from "lucide-react";
 import { OrderResponse } from "@/types/order";
 import { StatusBadge } from "./StatusBadge";
+import { OrderActionButtons } from "./OrderActionButtons";
 import { Pagination } from "@/components/ui/Pagination";
 import { formatCurrency, formatDate } from "@/utils/format";
 
@@ -85,7 +86,7 @@ export const OrdersTable: React.FC<OrdersTableProps> = ({
                   className="hover:bg-slate-50/80 transition-colors group"
                 >
                   <td className="px-5 py-4 text-sm font-black text-[#13ec5b] font-mono">
-                    #{order.id.slice(0, 8).toUpperCase()}
+                    {order.orderCode}
                   </td>
                   <td className="px-5 py-4 text-sm text-slate-500 font-medium whitespace-nowrap">
                     <span>
@@ -106,32 +107,25 @@ export const OrdersTable: React.FC<OrdersTableProps> = ({
                     {formatCurrency(order.totalPrice)}
                   </td>
                   <td className="px-5 py-4 text-center hidden lg:table-cell">
-                    <StatusBadge
-                      label={order.paymentMethod || "cod"}
-                      type="method"
-                    />
+                    <div className="flex flex-col items-center gap-1">
+                      <StatusBadge
+                        label={order.paymentMethod || "cod"}
+                        type="method"
+                      />
+                      <StatusBadge label={order.paymentStatus} type="payment" />
+                    </div>
                   </td>
                   <td className="px-5 py-4 text-center">
                     <StatusBadge label={order.status} type="status" />
                   </td>
                   <td className="px-5 py-4 text-right">
                     <div className="flex items-center justify-end gap-2">
-                      {order.status === "pending" && (
-                        <button
-                          onClick={() => onStatusUpdate(order.id, "processing")}
-                          className="bg-[#13ec5b] text-[#102216] text-[10px] font-black uppercase px-3 py-1.5 rounded-lg shadow-sm hover:scale-105 active:scale-95 transition-all opacity-0 group-hover:opacity-100"
-                        >
-                          Giao hàng
-                        </button>
-                      )}
-                      {order.status === "processing" && (
-                        <button
-                          onClick={() => onStatusUpdate(order.id, "completed")}
-                          className="bg-blue-500 text-white text-[10px] font-black uppercase px-3 py-1.5 rounded-lg shadow-sm hover:scale-105 active:scale-95 transition-all opacity-0 group-hover:opacity-100"
-                        >
-                          Hoàn tất
-                        </button>
-                      )}
+                      <OrderActionButtons
+                        orderId={order.id}
+                        status={order.status}
+                        onStatusUpdate={onStatusUpdate}
+                        revealOnHover
+                      />
                       <button
                         onClick={() => onViewDetails(order.id)}
                         className="p-2 text-slate-400 hover:text-[#13ec5b] hover:bg-[#13ec5b]/10 rounded-xl transition-all"
@@ -166,7 +160,7 @@ export const OrdersTable: React.FC<OrdersTableProps> = ({
                 {/* Row 1: Mã đơn + trạng thái */}
                 <div className="flex items-center gap-2 flex-wrap">
                   <span className="text-xs font-black text-[#13ec5b] font-mono">
-                    #{order.id.slice(0, 8).toUpperCase()}
+                    {order.orderCode}
                   </span>
                   <StatusBadge label={order.status} type="status" />
                 </div>
@@ -201,29 +195,17 @@ export const OrdersTable: React.FC<OrdersTableProps> = ({
                   </span>
                 </div>
 
-                {/* Action buttons for pending/processing on mobile */}
-                {(order.status === "pending" ||
-                  order.status === "processing") && (
+                {/* Nút chuyển bước tiếp theo trên mobile */}
+                {["pending", "processing", "shipping"].includes(order.status) && (
                   <div
                     className="flex gap-2 mt-1"
                     onClick={(e) => e.stopPropagation()}
                   >
-                    {order.status === "pending" && (
-                      <button
-                        onClick={() => onStatusUpdate(order.id, "processing")}
-                        className="bg-[#13ec5b] text-[#102216] text-[10px] font-black uppercase px-3 py-1.5 rounded-lg shadow-sm hover:scale-105 active:scale-95 transition-all"
-                      >
-                        Giao hàng
-                      </button>
-                    )}
-                    {order.status === "processing" && (
-                      <button
-                        onClick={() => onStatusUpdate(order.id, "completed")}
-                        className="bg-blue-500 text-white text-[10px] font-black uppercase px-3 py-1.5 rounded-lg shadow-sm hover:scale-105 active:scale-95 transition-all"
-                      >
-                        Hoàn tất
-                      </button>
-                    )}
+                    <OrderActionButtons
+                      orderId={order.id}
+                      status={order.status}
+                      onStatusUpdate={onStatusUpdate}
+                    />
                   </div>
                 )}
               </div>

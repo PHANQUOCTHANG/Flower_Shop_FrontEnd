@@ -7,7 +7,6 @@ const PROTECTED_CLIENT_ROUTES = [
   "/cart",
   "/checkout",
   "/profile",
-  "/order-processing",
   "/order-completed",
   "/favorite",
 ];
@@ -104,7 +103,6 @@ export const config = {
     "/cart/:path*",
     "/checkout/:path*",
     "/profile/:path*",
-    "/order-processing/:path*",
     "/order-completed/:path*",
     "/favorite/:path*",
     "/login",

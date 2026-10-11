@@ -31,11 +31,10 @@ export interface StatusConfig {
 }
 
 export const ORDER_STATUS_MAP: Record<string, StatusConfig> = {
+  [OrderStatus.PENDING_PAYMENT]: { styles: "bg-amber-100 text-amber-700", label: "Chờ thanh toán" },
   [OrderStatus.PENDING]: { styles: "bg-yellow-100 text-yellow-700", label: "Chờ xác nhận" },
-  [OrderStatus.PROCESSING]: {
-    styles: "bg-orange-100 text-orange-700",
-    label: "Đang giao",
-  },
+  [OrderStatus.PROCESSING]: { styles: "bg-blue-100 text-blue-700", label: "Đang xử lý" },
+  [OrderStatus.SHIPPING]: { styles: "bg-orange-100 text-orange-700", label: "Đang giao" },
   [OrderStatus.COMPLETED]: { styles: "bg-green-100 text-green-700", label: "Hoàn thành" },
   [OrderStatus.CANCELLED]: { styles: "bg-red-100 text-red-700", label: "Đã hủy" },
 };
@@ -44,8 +43,10 @@ export const ORDER_STATUS_MAP: Record<string, StatusConfig> = {
 
 export const ORDER_STATUS_OPTIONS = [
   { value: "", label: "Tất cả trạng thái" },
+  { value: OrderStatus.PENDING_PAYMENT, label: "Chờ thanh toán" },
   { value: OrderStatus.PENDING, label: "Chờ xác nhận" },
-  { value: OrderStatus.PROCESSING, label: "Đang giao" },
+  { value: OrderStatus.PROCESSING, label: "Đang xử lý" },
+  { value: OrderStatus.SHIPPING, label: "Đang giao" },
   { value: OrderStatus.COMPLETED, label: "Hoàn thành" },
   { value: OrderStatus.CANCELLED, label: "Đã hủy" },
 ];

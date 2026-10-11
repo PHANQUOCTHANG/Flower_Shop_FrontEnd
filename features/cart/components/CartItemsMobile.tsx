@@ -2,6 +2,7 @@ import React from "react";
 import { Trash2 } from "lucide-react";
 import { CartItemResponse } from "@/features/cart/types/cart";
 import { formatCurrency } from "@/utils/format";
+import { getEffectivePrice, hasActiveSale } from "@/utils/price";
 import { QuantityControl } from "@/features/cart/components/QuantityControl";
 import { OptimizedImage } from "@/components/ui/OptimizedImage";
 
@@ -44,11 +45,13 @@ export const CartItemsMobile: React.FC<CartItemsMobileProps> = ({
  <Trash2 className="w-4 h-4" />
  </button>
  </div>
- <p className="typo-caption-xs text-[#D11E48] mt-1">
- {item.product.id}
- </p>
  <p className="typo-label text-[#EE2B5B] mt-2">
+ {formatCurrency(getEffectivePrice(item.product))}
+ {hasActiveSale(item.product) && (
+ <span className="ml-2 text-[11px] text-gray-400 line-through font-medium">
  {formatCurrency(item.product.price)}
+ </span>
+ )}
  </p>
  </div>
  </div>
@@ -65,7 +68,7 @@ export const CartItemsMobile: React.FC<CartItemsMobileProps> = ({
  <div className="text-right">
  <p className="typo-caption-xs text-gray-400">Thành tiền</p>
  <p className="typo-label text-[#EE2B5B]">
- {formatCurrency(item.product.price * item.quantity)}
+ {formatCurrency(getEffectivePrice(item.product) * item.quantity)}
  </p>
  </div>
  </div>

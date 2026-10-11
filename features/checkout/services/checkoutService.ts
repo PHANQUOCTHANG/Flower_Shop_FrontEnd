@@ -1,54 +1,36 @@
 import axios from "@/lib/axios";
-
-import { OrderItem, CreateOrderData, Order, CreateOrderResponse } from "@/types/order";
+import { isAxiosError } from "axios";
+import { ApiResponse } from "@/types/response";
+import {
+  CreateOrderData,
+  CreateOrderResult,
+  OrderResponse,
+  OrderStatusSnapshot,
+} from "@/types/order";
 
 const ORDERS_API = "/orders";
 
-// Helper: Ensure all numeric fields are numbers
-const sanitizeOrderData = (data: CreateOrderData): CreateOrderData => {
-  return {
-    ...data,
-    totalPrice:
-      typeof data.totalPrice === "string"
-        ? parseFloat(data.totalPrice)
-        : data.totalPrice,
-    items: data.items.map((item) => ({
-      ...item,
-      price:
-        typeof item.price === "string" ? parseFloat(item.price) : item.price,
-      quantity:
-        typeof item.quantity === "string"
-          ? parseInt(item.quantity)
-          : item.quantity,
-      subtotal:
-        typeof item.subtotal === "string"
-          ? parseFloat(item.subtotal)
-          : item.subtotal,
-    })),
-  };
-};
-
 export const checkoutService = {
-  createOrder: async (data: CreateOrderData): Promise<CreateOrderResponse> => {
+  // Đặt hàng đồng bộ. Idempotency-Key chống double-click / retry mạng tạo 2 đơn.
+  createOrder: async (data: CreateOrderData, idempotencyKey: string): Promise<CreateOrderResult> => {
     try {
-      const sanitized = sanitizeOrderData(data);
-      const response = await axios.post<CreateOrderResponse>(ORDERS_API, {
-        totalPrice: sanitized.totalPrice,
-        shippingAddress: sanitized.shippingAddress,
-        shippingPhone: sanitized.shippingPhone,
-        paymentMethod: sanitized.paymentMethod,
-        paymentStatus: sanitized.paymentStatus,
-        name: sanitized.name,
-        note: sanitized.note,
-        items: sanitized.items,
-      });
-      return response.data;
-    } catch (error: any) {
-      if (error.response?.status === 422) {
-        const details = error.response?.data?.details || [];
-        const errorMsg = details.length
-          ? details.join("\n")
-          : error.response?.data?.message || "Dữ liệu không hợp lệ";
+      const response = await axios.post<ApiResponse<CreateOrderResult>>(
+        ORDERS_API,
+        {
+          name: data.name,
+          shippingAddress: data.shippingAddress,
+          shippingPhone: data.shippingPhone,
+          paymentMethod: data.paymentMethod,
+          note: data.note || undefined,
+        },
+        { headers: { "Idempotency-Key": idempotencyKey } },
+      );
+      return response.data.data;
+    } catch (error: unknown) {
+      if (isAxiosError(error) && error.response?.status === 422) {
+        const body = error.response.data as { details?: string[]; message?: string } | undefined;
+        const details = body?.details ?? [];
+        const errorMsg = details.length ? details.join("\n") : body?.message || "Dữ liệu không hợp lệ";
         const validationError = new Error(errorMsg);
         validationError.name = "ValidationError";
         throw validationError;
@@ -57,34 +39,31 @@ export const checkoutService = {
     }
   },
 
-  // Lấy danh sách đơn hàng của user
-  getOrders: async (): Promise<Order[]> => {
-    try {
-      const response = await axios.get<Order[]>(ORDERS_API);
-      return response.data;
-    } catch (error) {
-      throw error;
-    }
+  // Trạng thái gọn cho trang kết quả (server tự hỏi lại cổng khi đang chờ thanh toán)
+  getStatus: async (orderId: string): Promise<OrderStatusSnapshot> => {
+    const response = await axios.get<ApiResponse<OrderStatusSnapshot>>(`${ORDERS_API}/${orderId}/status`);
+    return response.data.data;
   },
 
-  // Lấy chi tiết đơn hàng
-  getOrderById: async (orderId: string): Promise<Order> => {
-    try {
-      const response = await axios.get<Order>(`${ORDERS_API}/${orderId}`);
-      return response.data;
-    } catch (error) {
-      throw error;
-    }
+  // Chi tiết đơn của chính khách hàng
+  getOrderById: async (orderId: string): Promise<OrderResponse> => {
+    const response = await axios.get<ApiResponse<OrderResponse>>(`${ORDERS_API}/${orderId}`);
+    return response.data.data;
   },
 
-  // Hỏi chủ động trạng thái thanh toán ZaloPay — dùng làm fallback khi callback
-  // server-to-server chưa tới (đặc biệt khi test bằng app_id demo dùng chung)
-  queryZalopayStatus: async (
-    orderId: string,
-  ): Promise<{ status: string; paymentStatus: string }> => {
-    const response = await axios.get<{ data: { status: string; paymentStatus: string } }>(
-      `/zalopay/query/${orderId}`,
+  // Tạo lại liên kết thanh toán cho đơn online đang chờ
+  retryPayment: async (orderId: string): Promise<{ paymentUrl: string; order: OrderResponse }> => {
+    const response = await axios.post<ApiResponse<{ paymentUrl: string; order: OrderResponse }>>(
+      `${ORDERS_API}/${orderId}/pay`,
     );
+    return response.data.data;
+  },
+
+  // Khách tự huỷ đơn (chờ thanh toán / chờ xác nhận)
+  cancelOrder: async (orderId: string, reason?: string): Promise<OrderResponse> => {
+    const response = await axios.patch<ApiResponse<OrderResponse>>(`${ORDERS_API}/${orderId}/cancel`, {
+      reason: reason || undefined,
+    });
     return response.data.data;
   },
 };

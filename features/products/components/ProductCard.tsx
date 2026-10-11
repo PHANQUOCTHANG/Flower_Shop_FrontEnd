@@ -10,6 +10,7 @@ import { OptimizedImage } from "@/components/ui/OptimizedImage";
 import Alert from "@/components/ui/Alert";
 import { createPortal } from "react-dom";
 import { WishlistButton } from "@/features/wishlist/components/WishlistButton";
+import { getEffectivePrice, getStrikePrice, getDiscountPercent, formatVnd } from "@/utils/price";
 
 // Hằng số
 const INITIAL_QUANTITY = 1;
@@ -139,15 +140,10 @@ export const ProductCard = ({
   const [quantity, setQuantity] = useState(INITIAL_QUANTITY);
   const [alert, setAlert] = useState<{ type: "error" | "success"; message: string } | null>(null);
 
-  // Tính toán thông tin kinh tế sản phẩm
-  const discount = product.comparePrice
-    ? Math.round(
-        ((parseFloat(String(product.comparePrice)) -
-          parseFloat(String(product.price))) /
-          parseFloat(String(product.comparePrice))) *
-          100,
-      )
-    : 0;
+  // Giá hiệu lực (sale theo chiến dịch nếu có) và giá gạch ngang — một nguồn duy nhất
+  const effectivePrice = getEffectivePrice(product);
+  const strikePrice = getStrikePrice(product);
+  const discount = getDiscountPercent(product);
 
   // Tính toán trạng thái kho hàng
   const isLowStock =
@@ -282,14 +278,11 @@ export const ProductCard = ({
 
             <div className="flex flex-wrap items-baseline gap-2 sm:gap-3 mb-1">
               <p className="text-base sm:text-lg md:text-xl font-black text-black">
-                {parseInt(String(product.price)).toLocaleString("vi-VN")}đ
+                {formatVnd(effectivePrice)}
               </p>
-              {product.comparePrice && (
+              {strikePrice && (
                 <p className="text-[10px] sm:text-sm text-gray-400 line-through font-medium">
-                  {parseInt(String(product.comparePrice)).toLocaleString(
-                    "vi-VN",
-                  )}
-                  đ
+                  {formatVnd(strikePrice)}
                 </p>
               )}
             </div>
@@ -401,12 +394,11 @@ export const ProductCard = ({
           )}
           <div className="flex items-center gap-2 mt-1">
             <p className="text-base font-black text-[#1b0d11]">
-              {parseInt(String(product.price)).toLocaleString("vi-VN")}đ
+              {formatVnd(effectivePrice)}
             </p>
-            {product.comparePrice && (
+            {strikePrice && (
               <p className="typo-caption-sm text-[#ccc] line-through">
-                {parseInt(String(product.comparePrice)).toLocaleString("vi-VN")}
-                đ
+                {formatVnd(strikePrice)}
               </p>
             )}
           </div>

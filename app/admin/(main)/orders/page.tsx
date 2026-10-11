@@ -11,6 +11,7 @@ import {
   OrderDetailModal,
 } from "@/features/admin/orders/components";
 import { useOrdersPageLogic } from "@/features/admin/orders/hooks/useOrdersPageLogic";
+import Alert from "@/components/ui/Alert";
 
 function OrdersPageContent() {
   const { state, actions } = useOrdersPageLogic();
@@ -20,6 +21,18 @@ function OrdersPageContent() {
   return (
     <div className="flex flex-col min-h-screen bg-[#f6f8f6] font-['Inter',_sans-serif] overflow-auto">
       <OrdersHeader />
+
+      {state.actionMessage && (
+        <div className="fixed top-20 right-4 sm:right-8 z-[60] max-w-md">
+          <Alert
+            type={state.actionMessage.type}
+            message={state.actionMessage.text}
+            onClose={() => actions.setActionMessage(null)}
+            autoClose
+            duration={state.actionMessage.type === "error" ? 6000 : 3000}
+          />
+        </div>
+      )}
 
       <main className="p-4 sm:p-6 md:p-8 max-w-[1440px] mx-auto w-full flex flex-col gap-6 sm:gap-8 animate-in fade-in duration-500">
         <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
@@ -76,6 +89,7 @@ function OrdersPageContent() {
         orderId={state.selectedOrderId}
         onClose={() => actions.setSelectedOrderId(null)}
         onStatusUpdate={actions.handleStatusUpdate}
+        onActionResult={actions.setActionMessage}
       />
     </div>
   );

@@ -16,7 +16,7 @@ const PAYMENT_METHODS = [
   {
     id: "bank" as const,
     title: "Chuyển khoản ngân hàng",
-    desc: "Giảm ngay 5% khi chuyển khoản",
+    desc: "Chuyển khoản theo thông tin shop cung cấp sau khi đặt",
     icon: Landmark,
   },
   {

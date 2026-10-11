@@ -1,245 +1,328 @@
 "use client";
 
-import React, { useEffect } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useQueryClient } from "@tanstack/react-query";
-import { CheckCircle2, Truck, Image as ImageIcon } from "lucide-react";
-import { checkoutEventTracker } from "@/features/checkout/hooks/checkoutEventTracker";
-import { useCartStore } from "@/stores/cart.store";
-import { useOrderById } from "@/features/admin/orders/hooks/useOrder";
+import { useQuery, useQueryClient, useMutation } from "@tanstack/react-query";
+import {
+  CheckCircle2,
+  Clock,
+  XCircle,
+  AlertTriangle,
+  Truck,
+  Image as ImageIcon,
+  RefreshCw,
+  Landmark,
+} from "lucide-react";
 import { checkoutService } from "@/features/checkout/services/checkoutService";
+import { BankTransferDetails } from "@/features/checkout/components/BankTransferDetails";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { useSettingStore } from "@/stores/setting.store";
+import { formatCurrency } from "@/utils/format";
+import { CART_QUERY_KEY } from "@/features/cart/hooks/useCart";
+import { getSocket } from "@/lib/socket";
+import type { OrderResponse } from "@/types/order";
+import { isNotFoundError } from "@/utils/httpError";
 
-// Handle format currency
-const formatPrice = (price: number) => {
-  return new Intl.NumberFormat("vi-VN", {
-    style: "currency",
-    currency: "VND",
-  }).format(price);
+type View = "loading" | "success" | "waiting_payment" | "payment_failed" | "cancelled" | "not_found";
+
+const PAYMENT_LABEL: Record<string, string> = {
+  cod: "Thanh toán khi nhận hàng",
+  bank: "Chuyển khoản ngân hàng",
+  vnpay: "VNPay",
+  zalopay: "ZaloPay",
 };
 
-const FlowerDecoration = ({ size = 100 }: { size?: number }) => (
-  <svg width={size} height={size} viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg">
-    <path d="M50 20C55 20 60 15 60 10C60 4.5 55.5 0 50 0C44.5 0 40 4.5 40 10C40 15 45 20 50 20Z" fill="#13ec5b" />
-    <path d="M80 50C80 45 85 40 90 40C95.5 40 100 44.5 100 50C100 55.5 95.5 60 90 60C85 60 80 55 80 50Z" fill="#13ec5b" />
-    <path d="M50 80C45 80 40 85 40 90C40 95.5 44.5 100 50 100C55.5 100 60 95.5 60 90C60 85 55 80 50 80Z" fill="#13ec5b" />
-    <path d="M20 50C20 55 15 60 10 60C4.5 60 0 55.5 0 50C0 44.5 4.5 40 10 40C15 40 20 45 20 50Z" fill="#13ec5b" />
-    <circle cx="50" cy="50" r="15" fill="#13ec5b" />
-    <circle cx="50" cy="50" r="5" fill="#fcfbf9" />
-    <path d="M28.7868 28.7868C25.2513 25.2513 19.5228 25.2513 15.9873 28.7868C12.4518 32.3223 12.4518 38.0508 15.9873 41.5863" stroke="#13ec5b" strokeWidth="15" strokeLinecap="round" />
-    <path d="M71.2132 28.7868C74.7487 25.2513 80.4772 25.2513 84.0127 28.7868C87.5482 32.3223 87.5482 38.0508 84.0127 41.5863" stroke="#13ec5b" strokeWidth="15" strokeLinecap="round" />
-    <path d="M71.2132 71.2132C74.7487 74.7487 80.4772 74.7487 84.0127 71.2132C87.5482 67.6777 87.5482 61.9492 84.0127 58.4137" stroke="#13ec5b" strokeWidth="15" strokeLinecap="round" />
-    <path d="M28.7868 71.2132C25.2513 74.7487 19.5228 74.7487 15.9873 71.2132C12.4518 67.6777 12.4518 61.9492 15.9873 58.4137" stroke="#13ec5b" strokeWidth="15" strokeLinecap="round" />
-  </svg>
-);
+const useCountdown = (deadline: string | null) => {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!deadline) return;
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [deadline]);
+  if (!deadline) return null;
+  const remaining = Math.max(0, Math.floor((new Date(deadline).getTime() - now) / 1000));
+  const m = String(Math.floor(remaining / 60)).padStart(2, "0");
+  const s = String(remaining % 60).padStart(2, "0");
+  return { remaining, text: `${m}:${s}` };
+};
 
 export default function OrderCompletedPageClient() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const queryClient = useQueryClient();
-  const { setItems } = useCartStore();
-  const [isLoading, setIsLoading] = React.useState(true);
-  
+  const settings = useSettingStore((s) => s.settings);
+
   const orderId = searchParams.get("id");
-  const vnpayStatus = searchParams.get("vnpay"); // "success" | "failed" | null
-  const { order, isLoading: isOrderLoading, refetch: refetchOrder } = useOrderById(orderId);
+  const gatewayResult = searchParams.get("result"); // "failed" | "invalid" | null
+  const [showCancel, setShowCancel] = useState(false);
+  const [actionError, setActionError] = useState("");
 
-  // ── Polling dự phòng cho ZaloPay ──────────────────────────────────────────
-  // Trường hợp trình duyệt chặn popup, ZaloPay điều hướng thẳng trình duyệt về
-  // đây (redirecturl) trước khi callback server-to-server kịp xử lý xong →
-  // paymentStatus lúc trang này mount có thể vẫn là "unpaid". Hỏi lại định kỳ
-  // để cập nhật UI ngay khi thanh toán được xác nhận, không cần F5 thủ công.
+  // Trạng thái thật từ server — polling 3 giây khi còn chờ thanh toán
+  const statusQuery = useQuery({
+    queryKey: ["orders", "status", orderId],
+    queryFn: () => checkoutService.getStatus(orderId!),
+    enabled: !!orderId,
+    retry: (count, err) => !isNotFoundError(err) && count < 2,
+    refetchInterval: (query) => (query.state.data?.status === "pending_payment" ? 3000 : false),
+  });
+
+  const orderQuery = useQuery<OrderResponse>({
+    queryKey: ["orders", "detail", orderId],
+    queryFn: () => checkoutService.getOrderById(orderId!),
+    enabled: !!orderId && !!statusQuery.data,
+  });
+
+  // Socket: cập nhật ngay khi IPN tới
   useEffect(() => {
-    if (!orderId || order?.paymentMethod !== "zalopay" || order?.paymentStatus !== "unpaid") return;
-
-    let cancelled = false;
-    let attempts = 0;
-    const MAX_ATTEMPTS = 30; // 30 * 4s = 2 phút
-
-    const interval = setInterval(async () => {
-      attempts += 1;
-      if (attempts > MAX_ATTEMPTS) {
-        clearInterval(interval);
-        return;
-      }
-      try {
-        const result = await checkoutService.queryZalopayStatus(orderId);
-        if (!cancelled && result.paymentStatus === "paid") {
-          clearInterval(interval);
-          refetchOrder();
-        }
-      } catch {
-        // Bỏ qua lỗi tạm thời, thử lại ở lần poll kế tiếp
-      }
-    }, 4000);
-
-    return () => {
-      cancelled = true;
-      clearInterval(interval);
+    const socket = getSocket();
+    if (!socket || !orderId) return;
+    const refresh = (payload: { orderId: string }) => {
+      if (payload.orderId !== orderId) return;
+      queryClient.invalidateQueries({ queryKey: ["orders", "status", orderId] });
+      queryClient.invalidateQueries({ queryKey: ["orders", "detail", orderId] });
     };
-  }, [orderId, order?.paymentMethod, order?.paymentStatus, refetchOrder]);
+    socket.on("order:payment_updated", refresh);
+    socket.on("order:status_updated", refresh);
+    return () => {
+      socket.off("order:payment_updated", refresh);
+      socket.off("order:status_updated", refresh);
+    };
+  }, [orderId, queryClient]);
 
+  // Đơn đã chốt → làm mới giỏ hàng & lịch sử đơn
+  const status = statusQuery.data?.status;
   useEffect(() => {
-    // 1. Clear cart store items
-    setItems([]);
+    if (!status || status === "pending_payment") return;
+    queryClient.invalidateQueries({ queryKey: CART_QUERY_KEY });
+    queryClient.invalidateQueries({ queryKey: ["orders", "my-orders"] });
+  }, [status, queryClient]);
 
-    // 2. Invalidate cart query để refetch
-    queryClient.invalidateQueries({ queryKey: ["cart"] });
+  const retryMutation = useMutation({
+    mutationFn: () => checkoutService.retryPayment(orderId!),
+    onSuccess: ({ paymentUrl }) => {
+      window.location.href = paymentUrl;
+    },
+    onError: (err: Error) => setActionError(err.message),
+  });
 
-    // 3. Track checkout completion
-    checkoutEventTracker.trackStepStart("completed");
+  const cancelMutation = useMutation({
+    mutationFn: () => checkoutService.cancelOrder(orderId!, "Khách huỷ tại trang thanh toán"),
+    onSuccess: () => {
+      setShowCancel(false);
+      queryClient.invalidateQueries({ queryKey: ["orders", "status", orderId] });
+      queryClient.invalidateQueries({ queryKey: ["orders", "detail", orderId] });
+    },
+    onError: (err: Error) => {
+      setShowCancel(false);
+      setActionError(err.message);
+    },
+  });
 
-    const timer = setTimeout(() => {
-      setIsLoading(false);
-    }, 500);
+  const countdown = useCountdown(statusQuery.data?.paymentExpiresAt ?? null);
 
-    return () => {
-      clearTimeout(timer);
-      checkoutEventTracker.trackStepComplete("completed");
-    };
-  }, [setItems, queryClient]);
+  const view: View = useMemo(() => {
+    if (!orderId) return "not_found";
+    if (statusQuery.isError) return "not_found";
+    if (!statusQuery.data) return "loading";
+    const s = statusQuery.data.status;
+    if (s === "cancelled") return "cancelled";
+    if (s === "pending_payment") {
+      const latestFailed = gatewayResult === "failed" || gatewayResult === "invalid";
+      return latestFailed && !countdown ? "payment_failed" : "waiting_payment";
+    }
+    return "success";
+  }, [orderId, statusQuery.isError, statusQuery.data, gatewayResult, countdown]);
 
+  const order = orderQuery.data;
+  const snapshot = statusQuery.data;
+  const shopPhone = settings?.shopConfig?.phone;
+  const isOnline = snapshot?.paymentMethod === "vnpay" || snapshot?.paymentMethod === "zalopay";
+  const isBank = snapshot?.paymentMethod === "bank";
 
-  const isDataLoading = isLoading || isOrderLoading;
+  const header = (() => {
+    switch (view) {
+      case "success":
+        return {
+          icon: <CheckCircle2 size={32} className="fill-[#13ec5b] text-white" />,
+          bg: "bg-[#13ec5b]/10 text-[#13ec5b]",
+          title: "Đặt hàng thành công!",
+          sub: snapshot?.paymentStatus === "paid" ? "Thanh toán đã được xác nhận" : "Shop sẽ liên hệ xác nhận đơn sớm nhất",
+        };
+      case "waiting_payment":
+        return {
+          icon: <Clock size={32} />,
+          bg: "bg-amber-100 text-amber-600",
+          title: "Đang chờ thanh toán",
+          sub: isOnline
+            ? "Hoàn tất thanh toán ở cửa sổ cổng thanh toán. Trang này tự cập nhật khi nhận được kết quả."
+            : "Vui lòng chuyển khoản theo thông tin bên dưới.",
+        };
+      case "payment_failed":
+        return {
+          icon: <AlertTriangle size={32} />,
+          bg: "bg-red-100 text-red-600",
+          title: "Thanh toán chưa thành công",
+          sub: "Giao dịch bị huỷ hoặc thất bại. Bạn có thể thử thanh toán lại hoặc huỷ đơn.",
+        };
+      case "cancelled":
+        return {
+          icon: <XCircle size={32} />,
+          bg: "bg-slate-200 text-slate-600",
+          title: "Đơn hàng đã bị huỷ",
+          sub: order?.cancelReason || "Đơn hàng không còn hiệu lực.",
+        };
+      case "not_found":
+        return {
+          icon: <XCircle size={32} />,
+          bg: "bg-slate-200 text-slate-600",
+          title: "Không tìm thấy đơn hàng",
+          sub: "Đơn không tồn tại hoặc không thuộc tài khoản của bạn.",
+        };
+      default:
+        return { icon: <RefreshCw size={28} className="animate-spin" />, bg: "bg-slate-100 text-slate-500", title: "Đang tải đơn hàng...", sub: "" };
+    }
+  })();
 
   return (
-    <div className="min-h-screen bg-[#fcfbf9] text-[#1b0d11] transition-all duration-300 font-sans antialiased relative overflow-hidden flex flex-col items-center py-10 px-4">
-      {/* Background decorations based on image */}
-      <div className="fixed top-20 -left-10 opacity-5 pointer-events-none">
-         <FlowerDecoration size={200} />
-      </div>
-      <div className="fixed bottom-10 right-0 opacity-5 pointer-events-none">
-         <FlowerDecoration size={250} />
-      </div>
-
-      <div className={`w-full max-w-xl transition-all duration-700 relative z-10 ${isDataLoading ? "scale-95 opacity-0" : "scale-100 opacity-100"}`}>
-        
-        {/* Header */}
-        <div className="flex flex-col items-center mb-8">
-          <div className="size-16 rounded-full bg-[#13ec5b]/10 flex items-center justify-center text-[#13ec5b] mb-4">
-            <CheckCircle2 size={32} className="fill-[#13ec5b] text-white" />
-          </div>
-          <h1 className="text-2xl sm:text-3xl font-black text-slate-900 mb-3 tracking-tight">
-            Đặt hàng thành công!
-          </h1>
-          <div className="px-4 py-1.5 bg-[#13ec5b]/10 rounded-full text-[#0d9e3e] text-xs font-bold tracking-widest uppercase">
-            Mã đơn hàng: {order?.slug ? `#${order.slug.toUpperCase()}` : `#FLWR-${orderId?.substring(0,5).toUpperCase() || '12345'}`}
-          </div>
-          {/* VNPay payment status badge — dựa vào query param được backend ký kèm redirect */}
-          {vnpayStatus === "success" && (
-            <div className="mt-2 px-4 py-1.5 bg-blue-50 rounded-full text-blue-600 text-xs font-bold tracking-wide flex items-center gap-1.5">
-              <CheckCircle2 size={14} /> Đã thanh toán qua VNPay
+    <div className="min-h-screen bg-[#fcfbf9] text-[#1b0d11] font-sans antialiased relative overflow-hidden flex flex-col items-center py-10 px-4">
+      <div className="w-full max-w-xl relative z-10">
+        <div className="flex flex-col items-center mb-8 text-center">
+          <div className={`size-16 rounded-full flex items-center justify-center mb-4 ${header.bg}`}>{header.icon}</div>
+          <h1 className="text-2xl sm:text-3xl font-black text-slate-900 mb-2 tracking-tight">{header.title}</h1>
+          {header.sub && <p className="text-sm text-slate-500 max-w-md">{header.sub}</p>}
+          {snapshot && (
+            <div className="mt-3 px-4 py-1.5 bg-[#13ec5b]/10 rounded-full text-[#0d9e3e] text-xs font-bold tracking-widest uppercase">
+              Mã đơn hàng: {snapshot.orderCode}
             </div>
           )}
-          {vnpayStatus === "failed" && (
-            <div className="mt-2 px-4 py-1.5 bg-red-50 rounded-full text-red-500 text-xs font-bold tracking-wide">
-              ⚠ Thanh toán VNPay không thành công — vui lòng thử lại hoặc chọn phương thức khác
-            </div>
-          )}
-          {/* ZaloPay payment status badge — dựa vào paymentStatus thật trong DB
-              (redirect của ZaloPay không được ký nên không dùng query param để xác nhận) */}
-          {order?.paymentMethod === "zalopay" && order?.paymentStatus === "paid" && (
-            <div className="mt-2 px-4 py-1.5 bg-blue-50 rounded-full text-blue-600 text-xs font-bold tracking-wide flex items-center gap-1.5">
-              <CheckCircle2 size={14} /> Đã thanh toán qua ZaloPay
-            </div>
-          )}
-          {order?.paymentMethod === "zalopay" && order?.paymentStatus === "unpaid" && (
-            <div className="mt-2 px-4 py-1.5 bg-amber-50 rounded-full text-amber-600 text-xs font-bold tracking-wide">
-              ⏳ Đang chờ xác nhận thanh toán ZaloPay — trang sẽ tự cập nhật khi hoàn tất
-            </div>
+          {view === "waiting_payment" && countdown && isOnline && (
+            <p className="mt-3 text-sm font-bold text-amber-600 tabular-nums">
+              Hết hạn thanh toán sau {countdown.text}
+            </p>
           )}
         </div>
 
-        {/* Next Step Box */}
-        <div className="bg-[#f0fdf4] border border-[#13ec5b]/20 rounded-2xl p-5 mb-6 flex items-start gap-4">
-          <div className="mt-1.5 size-2 rounded-full bg-[#13ec5b] animate-pulse shrink-0 shadow-[0_0_8px_#13ec5b]"></div>
-          <div className="flex-1">
-            <h3 className="text-sm font-bold text-slate-800 mb-1">Bước tiếp theo</h3>
-            <p className="text-xs sm:text-sm text-[#0d9e3e] leading-relaxed">Người thợ cắm hoa của chúng tôi sẽ gọi cho bạn trong vòng 10 phút để xác nhận đơn hàng.</p>
+        {actionError && (
+          <div className="mb-4 rounded-xl bg-red-50 border border-red-200 text-red-700 text-sm px-4 py-3">{actionError}</div>
+        )}
+
+        {/* Hành động cho đơn online đang chờ / thất bại */}
+        {(view === "waiting_payment" || view === "payment_failed") && isOnline && (
+          <div className="grid sm:grid-cols-2 gap-3 mb-6">
+            <button
+              type="button"
+              onClick={() => retryMutation.mutate()}
+              disabled={retryMutation.isPending}
+              className="w-full bg-[#EE2B5B] text-white py-3.5 rounded-xl text-sm font-black flex items-center justify-center gap-2 hover:bg-[#d41e4a] disabled:opacity-60 transition-all"
+            >
+              <RefreshCw size={16} className={retryMutation.isPending ? "animate-spin" : ""} />
+              {retryMutation.isPending ? "Đang tạo liên kết..." : "Thanh toán lại"}
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowCancel(true)}
+              className="w-full bg-white border border-gray-200 text-slate-600 py-3.5 rounded-xl text-sm font-bold hover:bg-slate-50 transition-all"
+            >
+              Huỷ đơn hàng
+            </button>
           </div>
-          <div className="size-6 bg-white rounded-full shrink-0 shadow-sm border border-[#13ec5b]/10 mt-1"></div>
-        </div>
+        )}
 
-        {/* Order Summary Box */}
-        <div className="bg-white rounded-2xl shadow-sm p-6 mb-8">
-          <h3 className="text-base font-black text-slate-900 mb-4">Tóm tắt đơn hàng</h3>
-          
-          {/* Products */}
-          <div className="space-y-4 mb-6">
-            {order?.items?.map((item: any, idx: number) => (
-              <div key={idx} className="flex gap-4">
-                <div className="size-20 rounded-xl bg-slate-100 overflow-hidden shrink-0 shadow-sm border border-slate-50">
-                  {item.product?.images?.[0] ? (
-                    <img src={item.product.images[0].url} alt={item.product.name} className="w-full h-full object-cover" loading="lazy" />
-                  ) : (
-                    <ImageIcon className="w-full h-full p-6 text-slate-300" />
-                  )}
-                </div>
-                <div className="flex-1 min-w-0 flex flex-col justify-center">
-                  <h4 className="text-sm font-bold text-slate-900 truncate mb-1">{item.productName || item.product?.name}</h4>
-                  <p className="text-xs text-slate-500 mb-1">Số lượng: {item.quantity < 10 ? `0${item.quantity}` : item.quantity}</p>
-                  <p className="text-sm font-black text-slate-900">{formatPrice(item.price)}</p>
-                </div>
-              </div>
-            )) || (
-              <div className="flex gap-4">
-                <div className="size-20 rounded-xl bg-[#e5e0f5] shrink-0"></div>
-                <div className="flex-1 flex flex-col justify-center gap-2">
-                   <div className="h-4 bg-slate-100 rounded w-3/4"></div>
-                   <div className="h-3 bg-slate-100 rounded w-1/4"></div>
-                   <div className="h-4 bg-slate-100 rounded w-1/3"></div>
-                </div>
-              </div>
-            )}
+        {/* Chuyển khoản: thông tin đầy đủ sau khi có mã đơn */}
+        {snapshot && isBank && snapshot.status !== "cancelled" && snapshot.paymentStatus !== "paid" && (
+          <div className="mb-6">
+            <BankTransferDetails orderCode={snapshot.orderCode} amount={snapshot.totalPrice} />
           </div>
+        )}
 
-          <div className="h-px w-full bg-slate-100 mb-6 border-dashed border-t border-slate-200"></div>
-
-          {/* Info Details */}
-          <div className="grid grid-cols-2 gap-4 mb-6">
-            <div>
-              <p className="text-[10px] font-black text-[#0d9e3e] uppercase tracking-widest mb-2">GIAO ĐẾN</p>
-              <p className="text-xs font-bold text-slate-900 mb-1">{order?.name || "Khách hàng"}</p>
-              <p className="text-xs text-slate-500 leading-relaxed line-clamp-2">
-                {order?.shippingAddress || "Đang cập nhật"}
-              </p>
-            </div>
-            <div>
-              <p className="text-[10px] font-black text-[#0d9e3e] uppercase tracking-widest mb-2">LỜI CHÚC TRÊN THIỆP</p>
-              <p className="text-xs text-slate-500 italic leading-relaxed line-clamp-3">
-                &quot;{order?.note || "Không có lời chúc kèm theo."}&quot;
+        {view === "success" && (
+          <div className="bg-[#f0fdf4] border border-[#13ec5b]/20 rounded-2xl p-5 mb-6 flex items-start gap-4">
+            <div className="mt-1.5 size-2 rounded-full bg-[#13ec5b] animate-pulse shrink-0 shadow-[0_0_8px_#13ec5b]"></div>
+            <div className="flex-1">
+              <h3 className="text-sm font-bold text-slate-800 mb-1">Bước tiếp theo</h3>
+              <p className="text-xs sm:text-sm text-[#0d9e3e] leading-relaxed">
+                Shop sẽ gọi điện xác nhận đơn và thời gian giao trong giờ làm việc. Bạn có thể theo dõi trạng thái đơn
+                trong mục Đơn hàng của tôi.
               </p>
             </div>
           </div>
+        )}
 
-          <div className="h-px w-full bg-slate-100 mb-6 border-dashed border-t border-slate-200"></div>
+        {/* Tóm tắt đơn */}
+        {order && view !== "not_found" && (
+          <div className="bg-white rounded-2xl shadow-sm p-6 mb-8">
+            <h3 className="text-base font-black text-slate-900 mb-4">Tóm tắt đơn hàng</h3>
+            <div className="space-y-4 mb-6">
+              {order.items.map((item) => (
+                <div key={item.id} className="flex gap-4">
+                  <div className="size-20 rounded-xl bg-slate-100 overflow-hidden shrink-0 shadow-sm border border-slate-50">
+                    {item.thumbnail ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={item.thumbnail} alt={item.productName} className="w-full h-full object-cover" loading="lazy" />
+                    ) : (
+                      <ImageIcon className="w-full h-full p-6 text-slate-300" />
+                    )}
+                  </div>
+                  <div className="flex-1 min-w-0 flex flex-col justify-center">
+                    <h4 className="text-sm font-bold text-slate-900 truncate mb-1">{item.productName}</h4>
+                    <p className="text-xs text-slate-500 mb-1">Số lượng: {item.quantity}</p>
+                    <p className="text-sm font-black text-slate-900">{formatCurrency(item.price)}</p>
+                  </div>
+                </div>
+              ))}
+            </div>
 
-          {/* Costs */}
-          <div className="space-y-3">
-            <div className="flex justify-between items-center">
-              <p className="text-xs font-medium text-slate-500">Tạm tính:</p>
-              <p className="text-xs font-bold text-slate-900">{formatPrice(order?.totalPrice || 0)}</p>
+            <div className="h-px w-full border-dashed border-t border-slate-200 mb-6"></div>
+
+            <div className="grid grid-cols-2 gap-4 mb-6">
+              <div>
+                <p className="text-[10px] font-black text-[#0d9e3e] uppercase tracking-widest mb-2">Giao đến</p>
+                <p className="text-xs font-bold text-slate-900 mb-1">{order.name || "Khách hàng"}</p>
+                <p className="text-xs text-slate-500 mb-1">{order.shippingPhone}</p>
+                <p className="text-xs text-slate-500 leading-relaxed">{order.shippingAddress}</p>
+              </div>
+              <div>
+                <p className="text-[10px] font-black text-[#0d9e3e] uppercase tracking-widest mb-2">Lời chúc trên thiệp</p>
+                <p className="text-xs text-slate-500 italic leading-relaxed">
+                  &quot;{order.note || "Không có lời chúc kèm theo."}&quot;
+                </p>
+                <p className="text-[10px] font-black text-[#0d9e3e] uppercase tracking-widest mt-4 mb-1">Thanh toán</p>
+                <p className="text-xs text-slate-700 font-semibold">{PAYMENT_LABEL[order.paymentMethod ?? ""] || order.paymentMethod}</p>
+              </div>
             </div>
-            <div className="flex justify-between items-center">
-              <p className="text-xs font-medium text-slate-500">Phí giao hàng:</p>
-              <p className="text-xs font-bold text-slate-900">Miễn phí</p>
-            </div>
-            <div className="flex justify-between items-center pt-3 mt-1 border-t border-slate-100">
-              <p className="text-sm font-black text-slate-900">Tổng cộng:</p>
-              <p className="text-lg font-black text-[#13ec5b]">{formatPrice(order?.totalPrice || 0)}</p>
+
+            <div className="h-px w-full border-dashed border-t border-slate-200 mb-6"></div>
+
+            <div className="space-y-3">
+              <div className="flex justify-between items-center">
+                <p className="text-xs font-medium text-slate-500">Tạm tính:</p>
+                <p className="text-xs font-bold text-slate-900">{formatCurrency(order.totalPrice)}</p>
+              </div>
+              <div className="flex justify-between items-center">
+                <p className="text-xs font-medium text-slate-500">Phí giao hàng:</p>
+                <p className="text-xs font-bold text-slate-900">Miễn phí</p>
+              </div>
+              <div className="flex justify-between items-center pt-3 mt-1 border-t border-slate-100">
+                <p className="text-sm font-black text-slate-900">Tổng cộng:</p>
+                <p className="text-lg font-black text-[#13ec5b]">{formatCurrency(order.totalPrice)}</p>
+              </div>
             </div>
           </div>
-        </div>
+        )}
 
-        {/* Buttons */}
         <div className="flex flex-col gap-3">
+          {view !== "not_found" && orderId && (
+            <button
+              type="button"
+              onClick={() => router.push(`/profile?tab=orders&orderId=${orderId}`)}
+              className="w-full bg-[#13ec5b] text-white py-4 rounded-xl text-sm font-black flex items-center justify-center gap-2 hover:bg-[#10c94d] active:scale-[0.98] transition-all shadow-lg shadow-[#13ec5b]/20"
+            >
+              <Truck size={18} />
+              Theo dõi đơn hàng
+            </button>
+          )}
           <button
-            onClick={() => router.push("/profile?tab=orders")}
-            className="w-full bg-[#13ec5b] text-white py-4 rounded-xl text-sm font-black flex items-center justify-center gap-2 hover:bg-[#10c94d] active:scale-[0.98] transition-all shadow-lg shadow-[#13ec5b]/20"
-          >
-            <Truck size={18} />
-            Theo dõi đơn hàng
-          </button>
-          <button
+            type="button"
             onClick={() => router.push("/")}
             className="w-full bg-white border border-gray-200 text-slate-600 py-4 rounded-xl text-sm font-bold hover:bg-slate-50 active:scale-[0.98] transition-all"
           >
@@ -247,11 +330,24 @@ export default function OrderCompletedPageClient() {
           </button>
         </div>
 
-        <p className="text-center text-[10px] font-bold text-slate-400 mt-8">
-          Cần hỗ trợ? Gọi ngay <span className="text-[#13ec5b]">1900-FLWR</span>
-        </p>
-
+        {shopPhone && (
+          <p className="text-center text-[10px] font-bold text-slate-400 mt-8 flex items-center justify-center gap-1">
+            <Landmark size={12} /> Cần hỗ trợ? Gọi ngay <span className="text-[#13ec5b]">{shopPhone}</span>
+          </p>
+        )}
       </div>
+
+      <ConfirmDialog
+        isOpen={showCancel}
+        title="Huỷ đơn hàng"
+        message="Bạn có chắc muốn huỷ đơn hàng này? Nếu đã thanh toán, shop sẽ liên hệ hoàn tiền."
+        confirmLabel="Huỷ đơn"
+        cancelLabel="Quay lại"
+        onConfirm={() => cancelMutation.mutate()}
+        onCancel={() => setShowCancel(false)}
+        isLoading={cancelMutation.isPending}
+        type="danger"
+      />
     </div>
   );
 }

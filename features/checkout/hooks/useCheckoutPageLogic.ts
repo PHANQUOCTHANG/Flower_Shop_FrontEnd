@@ -1,51 +1,53 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { useRouter } from "next/navigation";
+import { useQueryClient } from "@tanstack/react-query";
 import { useCart } from "@/features/cart/hooks";
+import { CART_QUERY_KEY } from "@/features/cart/hooks/useCart";
+import { useCartStore } from "@/stores/cart.store";
 import { checkoutEventTracker } from "@/features/checkout/hooks/checkoutEventTracker";
-import {
-  useDefaultAddress,
-  formatFullAddress,
-} from "@/features/checkout/hooks/useAddressesForCheckout";
-import {
-  validateCheckoutForm,
-  type FormData,
-} from "@/features/checkout/utils/formValidation";
-import {
-  CHECKOUT_CONFIG,
-  VALIDATION_MESSAGES,
-} from "@/features/checkout/constants/checkoutConfig";
+import { useDefaultAddress, formatFullAddress } from "@/features/checkout/hooks/useAddressesForCheckout";
+import { validateCheckoutForm, type FormData } from "@/features/checkout/utils/formValidation";
+import { CHECKOUT_CONFIG, VALIDATION_MESSAGES } from "@/features/checkout/constants/checkoutConfig";
+import { checkoutService } from "@/features/checkout/services/checkoutService";
 import type { Address } from "@/types/profile";
+import type { PaymentMethodValue } from "@/types/order";
 import { useAuthStore } from "@/stores/auth.store";
-import { useCheckoutStore } from "@/stores/checkout.store";
+
+const newIdempotencyKey = () =>
+  typeof crypto !== "undefined" && "randomUUID" in crypto
+    ? crypto.randomUUID()
+    : `${Date.now()}-${Math.random().toString(36).slice(2, 12)}`;
 
 export function useCheckoutPageLogic() {
   const router = useRouter();
+  const queryClient = useQueryClient();
 
   // --- Dữ liệu giỏ hàng & Địa chỉ ---
   const { items: cartItems, total: cartTotal } = useCart();
   const defaultAddress = useDefaultAddress();
   const user = useAuthStore((s) => s.user);
 
-  // --- Trạng thái Form (Form State) ---
+  // --- Trạng thái Form ---
   const [name, setName] = useState("");
   const [shippingPhone, setShippingPhone] = useState("");
   const [shippingAddress, setShippingAddress] = useState("");
   const [note, setNote] = useState("");
 
-  // --- Trạng thái Địa chỉ & Thanh toán (Selection State) ---
+  // --- Địa chỉ & Thanh toán ---
   const [selectedAddressId, setSelectedAddressId] = useState<string | undefined>();
   const [selectedAddress, setSelectedAddress] = useState<Address | null>(null);
-  const [paymentMethod, setPaymentMethod] = useState<"bank" | "cod" | "vnpay" | "zalopay">("cod");
-  const [paymentStatus] = useState<"unpaid" | "paid">("unpaid");
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethodValue>("cod");
 
-  // --- Trạng thái Giao diện (UI State) ---
-  const [isNavigating, setIsNavigating] = useState(false);
+  // --- UI ---
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [showAlert, setShowAlert] = useState(false);
   const [alertMessage, setAlertMessage] = useState("");
   const [alertType, setAlertType] = useState<"success" | "error">("success");
   const [errors, setErrors] = useState<Record<string, string>>({});
 
-  // --- Theo dõi sự kiện Checkout (Event Tracking) ---
+  // Khoá chống đặt trùng: sinh một lần khi vào trang, đổi sau mỗi lần đặt thành công
+  const idempotencyKeyRef = useRef<string>(newIdempotencyKey());
+
   useEffect(() => {
     checkoutEventTracker.trackStepStart(CHECKOUT_CONFIG.STEP_NAME);
     return () => {
@@ -53,7 +55,7 @@ export function useCheckoutPageLogic() {
     };
   }, []);
 
-  // --- Tự động điền Form từ Địa chỉ mặc định (Auto-fill) ---
+  // Tự động điền từ địa chỉ mặc định / hồ sơ
   useEffect(() => {
     if (defaultAddress && !selectedAddress) {
       setSelectedAddress(defaultAddress);
@@ -62,38 +64,27 @@ export function useCheckoutPageLogic() {
       setShippingPhone(defaultAddress.phone);
       setShippingAddress(formatFullAddress(defaultAddress));
     } else if (user && !name && !shippingPhone && !selectedAddress) {
-      // Nếu không có địa chỉ mặc định, thử lấy từ profile User
-      setName(user.fullName || "");
+      setName(user.fullName || user.name || "");
       setShippingPhone(user.phone || "");
     }
   }, [defaultAddress, selectedAddress, user, name, shippingPhone]);
 
-  // --- Các hàm xử lý (Handlers) ---
-
-  // Xử lý khi người dùng chọn địa chỉ khác
   const handleAddressSelect = useCallback(
     (address: Address) => {
       if (selectedAddressId === address.id) {
-        // Bỏ chọn nếu click lại địa chỉ đang chọn
         setSelectedAddress(null);
         setSelectedAddressId(undefined);
-
         if (defaultAddress) {
-          // Quay về địa chỉ mặc định
           setName(defaultAddress.name);
           setShippingPhone(defaultAddress.phone);
           setShippingAddress(formatFullAddress(defaultAddress));
         } else {
-          // Reset form nếu không có địa chỉ mặc định
           setName("");
           setShippingPhone("");
           setShippingAddress("");
-          setNote("");
         }
         return;
       }
-
-      // Điền thông tin từ địa chỉ được chọn
       setSelectedAddress(address);
       setSelectedAddressId(address.id);
       setName(address.name);
@@ -103,77 +94,75 @@ export function useCheckoutPageLogic() {
     [selectedAddressId, defaultAddress],
   );
 
-  // Xử lý khi nhấn nút Đặt hàng
-  const handleConfirmOrder = useCallback(async () => {
-    const formData: FormData = {
-      name,
-      shippingAddress,
-      shippingPhone,
-      note,
-    };
+  const showError = (message: string) => {
+    setAlertType("error");
+    setAlertMessage(message);
+    setShowAlert(true);
+  };
 
-    // 1. Kiểm tra tính hợp lệ của Form
+  // Đặt hàng: gọi API đồng bộ → chuyển tới cổng thanh toán hoặc trang kết quả
+  const handleConfirmOrder = useCallback(async () => {
+    if (isSubmitting) return;
+
+    const formData: FormData = { name, shippingAddress, shippingPhone, note };
     const validationErrors = validateCheckoutForm(formData);
     setErrors(validationErrors);
-
     if (Object.keys(validationErrors).length > 0) {
       window.scrollTo({ top: 100, behavior: "smooth" });
-      setAlertType("error");
-      setAlertMessage(VALIDATION_MESSAGES.FORM_ERROR);
-      setShowAlert(true);
+      showError(VALIDATION_MESSAGES.FORM_ERROR);
       return;
     }
 
-    // 2. Kiểm tra Giỏ hàng
     if (!cartItems || cartItems.length === 0) {
-      setAlertType("error");
-      setAlertMessage(VALIDATION_MESSAGES.CART_EMPTY);
-      setShowAlert(true);
+      showError(VALIDATION_MESSAGES.CART_EMPTY);
       return;
     }
 
-    // 3. Chuẩn bị dữ liệu Đơn hàng
-    const orderItems = cartItems.map((item) => {
-      const price =
-        typeof item.product.price === "string"
-          ? parseFloat(item.product.price)
-          : item.product.price;
-      return {
-        productId: item.product.id,
-        quantity: item.quantity,
-        price,
-        subtotal: price * item.quantity,
-      };
-    });
-
-    const requestData = {
-      totalPrice: typeof cartTotal === "string" ? parseFloat(cartTotal) : cartTotal,
-      shippingAddress: shippingAddress.trim(),
-      shippingPhone: shippingPhone.trim().replace(/\s/g, ""),
-      paymentMethod,
-      paymentStatus,
-      name: name.trim(),
-      note: note.trim(),
-      items: orderItems,
-    };
-
-    // 4. Lưu form data vào store → redirect ngay sang /order-processing?mode=submit
-    //    API call sẽ được thực hiện tại trang order-processing
-    //    → Thời gian hiển thị "đang xử lý" = thời gian thực server phản hồi
+    setIsSubmitting(true);
     checkoutEventTracker.trackNavigation(CHECKOUT_CONFIG.STEP_NAME, "completed");
-    useCheckoutStore.getState().setPendingCheckout(requestData);
-    setIsNavigating(true);
-    router.push("/order-processing?mode=submit");
+
+    try {
+      const result = await checkoutService.createOrder(
+        {
+          name: name.trim(),
+          shippingAddress: shippingAddress.trim(),
+          shippingPhone: shippingPhone.trim().replace(/\s/g, ""),
+          paymentMethod,
+          note: note.trim() || undefined,
+        },
+        idempotencyKeyRef.current,
+      );
+
+      // Đơn đã được tạo — khoá cũ không dùng lại cho đơn tiếp theo
+      idempotencyKeyRef.current = newIdempotencyKey();
+
+      // Làm mới giỏ (COD/bank đã bị xoá khỏi giỏ phía server)
+      useCartStore.getState().clearCart();
+      queryClient.invalidateQueries({ queryKey: CART_QUERY_KEY });
+      queryClient.invalidateQueries({ queryKey: ["orders", "my-orders"] });
+
+      if (result.paymentUrl) {
+        // Chuyển thẳng tới cổng thanh toán; cổng sẽ đưa khách về /order-completed?id=
+        window.location.href = result.paymentUrl;
+        return;
+      }
+
+      router.push(`${CHECKOUT_CONFIG.ORDER_COMPLETED_ROUTE}?id=${result.orderId}`);
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : VALIDATION_MESSAGES.ORDER_ERROR;
+      showError(message);
+      setIsSubmitting(false);
+    }
   }, [
+    isSubmitting,
     name,
     shippingAddress,
     shippingPhone,
     note,
     cartItems,
-    cartTotal,
     paymentMethod,
-    paymentStatus,
     router,
+    queryClient,
   ]);
 
   return {
@@ -186,8 +175,8 @@ export function useCheckoutPageLogic() {
       paymentMethod,
       cartItems,
       cartTotal,
-      isCreatingOrder: isNavigating, // Alias để không phải sửa các component dùng isCreatingOrder
-      isNavigating,
+      isCreatingOrder: isSubmitting,
+      isNavigating: isSubmitting,
       showAlert,
       alertMessage,
       alertType,

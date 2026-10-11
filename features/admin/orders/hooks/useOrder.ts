@@ -1,12 +1,15 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 "use client";
 
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { orderService } from "../services/orderService";
 import type { GetOrdersParams } from "../services/orderService";
+import type { OrderResponse } from "@/types/order";
+import { isNotFoundError } from "@/utils/httpError";
+
+type OrdersListCache = { orders?: OrderResponse[] } | undefined;
 
 // Query keys factory
-const orderKeys = {
+export const orderKeys = {
   all: ["admin", "orders"] as const,
   lists: () => [...orderKeys.all, "list"] as const,
   list: (params?: GetOrdersParams) => [...orderKeys.lists(), params] as const,
@@ -14,32 +17,24 @@ const orderKeys = {
   detail: (orderId: string) => [...orderKeys.details(), orderId] as const,
 };
 
-/**
- * Hook để lấy danh sách đơn hàng
- */
+const MY_ORDERS_KEY = ["orders", "my-orders"] as const;
+
+/** Danh sách đơn hàng (admin) */
 export const useOrders = (params?: GetOrdersParams) => {
   const { data, isPending, isFetching, error, refetch } = useQuery({
     queryKey: orderKeys.list(params),
-    queryFn: async () => {
-      return await orderService.getOrders(params);
-    },
+    queryFn: () => orderService.getOrders(params),
     placeholderData: (previousData) => previousData,
-    staleTime: 0, // Luôn coi data là stale để refetch ngay khi invalidate
-    refetchOnWindowFocus: true, // Refetch khi user quay lại tab
+    staleTime: 0,
+    refetchOnWindowFocus: true,
   });
 
   const orders = data?.orders ?? [];
-  const pagination = data?.pagination ?? {
-    total: 0,
-    page: 1,
-    limit: 10,
-    totalPages: 0,
-  };
-  const meta = data?.meta;
+  const pagination = data?.pagination ?? { total: 0, page: 1, limit: 10, totalPages: 0 };
 
   return {
     orders,
-    meta,
+    meta: data?.meta,
     pagination,
     totalPages: pagination.totalPages,
     loading: isPending,
@@ -52,214 +47,115 @@ export const useOrders = (params?: GetOrdersParams) => {
   };
 };
 
-/**
- * Hook để lấy chi tiết một đơn hàng
- */
+/** Chi tiết một đơn hàng (admin hoặc chủ đơn) */
 export const useOrderById = (orderId: string | null) => {
   const { data, isLoading, isFetching, error, refetch } = useQuery({
     queryKey: orderKeys.detail(orderId ?? ""),
-    queryFn: async () => {
-      return await orderService.getOrderById(orderId!);
-    },
+    queryFn: () => orderService.getOrderById(orderId!),
     enabled: !!orderId,
     staleTime: 0,
     refetchOnMount: "always",
-    // ❌ bỏ placeholderData — nó giữ data cũ, che mất loading state
+    retry: (count, err) => !isNotFoundError(err) && count < 2,
   });
 
-  return {
-    order: data,
-    isLoading,
-    isFetching,
-    error: error as Error | null,
-    refetch,
+  return { order: data, isLoading, isFetching, error: error as Error | null, refetch };
+};
+
+// Sau mọi thao tác đổi trạng thái: đồng bộ lại list + detail + lịch sử của khách
+const useInvalidateOrder = () => {
+  const queryClient = useQueryClient();
+  return (orderId: string) => {
+    queryClient.invalidateQueries({ queryKey: orderKeys.lists() });
+    queryClient.invalidateQueries({ queryKey: orderKeys.detail(orderId) });
+    queryClient.invalidateQueries({ queryKey: MY_ORDERS_KEY });
+    queryClient.invalidateQueries({ queryKey: ["admin", "dashboard"] });
   };
 };
 
-/**
- * Hook để cập nhật trạng thái đơn hàng
- */
+/** Admin chuyển bước trạng thái (pending → processing → shipping → completed) */
 export const useUpdateOrderStatus = () => {
   const queryClient = useQueryClient();
+  const invalidate = useInvalidateOrder();
 
   const { mutate, isPending, isError, error } = useMutation({
-    mutationFn: async ({
-      orderId,
-      status,
-    }: {
-      orderId: string;
-      status: string;
-    }) => {
-      return await orderService.updateOrderStatus(orderId, status);
-    },
+    mutationFn: ({ orderId, status }: { orderId: string; status: string }) =>
+      orderService.updateOrderStatus(orderId, status),
 
-    // Optimistic update: cập nhật UI ngay lập tức trước khi API trả về
+    // Optimistic update
     onMutate: async ({ orderId, status }) => {
-      // Huỷ các query đang refetch để tránh race condition
       await queryClient.cancelQueries({ queryKey: orderKeys.lists() });
       await queryClient.cancelQueries({ queryKey: orderKeys.detail(orderId) });
 
-      // Snapshot data hiện tại để rollback nếu lỗi
-      const previousLists = queryClient.getQueriesData({
-        queryKey: orderKeys.lists(),
+      const previousLists = queryClient.getQueriesData({ queryKey: orderKeys.lists() });
+      const previousDetail = queryClient.getQueryData(orderKeys.detail(orderId));
+
+      queryClient.setQueriesData({ queryKey: orderKeys.lists() }, (oldData: OrdersListCache) => {
+        if (!oldData?.orders) return oldData;
+        return {
+          ...oldData,
+          orders: oldData.orders.map((order: OrderResponse) =>
+            order.id === orderId ? { ...order, status } : order,
+          ),
+        };
       });
-      const previousDetail = queryClient.getQueryData(
-        orderKeys.detail(orderId),
+      queryClient.setQueryData(orderKeys.detail(orderId), (oldData: OrderResponse | undefined) =>
+        oldData ? { ...oldData, status } : oldData,
       );
-
-      // Cập nhật tất cả các list cache đang có
-      queryClient.setQueriesData(
-        { queryKey: orderKeys.lists() },
-        (oldData: any) => {
-          if (!oldData?.orders) return oldData;
-          return {
-            ...oldData,
-            orders: oldData.orders.map((order: any) =>
-              order.id === orderId ? { ...order, status } : order,
-            ),
-          };
-        },
-      );
-
-      // Cập nhật detail cache nếu đang mở
-      queryClient.setQueryData(orderKeys.detail(orderId), (oldData: any) => {
-        if (!oldData) return oldData;
-        return { ...oldData, status };
-      });
-
-      // Trả về context để dùng trong onError
-      return { previousLists, previousDetail };
-    },
-
-    // Rollback nếu API lỗi
-    onError: (_err, { orderId }, context) => {
-      if (context?.previousLists) {
-        context.previousLists.forEach(([queryKey, data]) => {
-          queryClient.setQueryData(queryKey, data);
-        });
-      }
-      if (context?.previousDetail) {
-        queryClient.setQueryData(
-          orderKeys.detail(orderId),
-          context.previousDetail,
-        );
-      }
-    },
-
-    // Sync lại với server sau khi mutation hoàn tất (thành công hoặc lỗi)
-    onSettled: (_data, _error, { orderId }) => {
-      queryClient.invalidateQueries({ queryKey: orderKeys.lists() });
-      queryClient.invalidateQueries({ queryKey: orderKeys.detail(orderId) });
-    },
-  });
-
-  return {
-    updateStatus: mutate,
-    isPending,
-    isError,
-    error: error as Error | null,
-  };
-};
-
-/**
- * Hook để cập nhật trạng thái thanh toán
- */
-export const useUpdatePaymentStatus = () => {
-  const queryClient = useQueryClient();
-
-  const { mutate, isPending, isError, error } = useMutation({
-    mutationFn: async ({
-      orderId,
-      paymentStatus,
-    }: {
-      orderId: string;
-      paymentStatus: string;
-    }) => {
-      return await orderService.updatePaymentStatus(orderId, paymentStatus);
-    },
-
-    onMutate: async ({ orderId, paymentStatus }) => {
-      await queryClient.cancelQueries({ queryKey: orderKeys.lists() });
-      await queryClient.cancelQueries({ queryKey: orderKeys.detail(orderId) });
-
-      const previousLists = queryClient.getQueriesData({
-        queryKey: orderKeys.lists(),
-      });
-      const previousDetail = queryClient.getQueryData(
-        orderKeys.detail(orderId),
-      );
-
-      queryClient.setQueriesData(
-        { queryKey: orderKeys.lists() },
-        (oldData: any) => {
-          if (!oldData?.orders) return oldData;
-          return {
-            ...oldData,
-            orders: oldData.orders.map((order: any) =>
-              order.id === orderId ? { ...order, paymentStatus } : order,
-            ),
-          };
-        },
-      );
-
-      queryClient.setQueryData(orderKeys.detail(orderId), (oldData: any) => {
-        if (!oldData) return oldData;
-        return { ...oldData, paymentStatus };
-      });
 
       return { previousLists, previousDetail };
     },
 
     onError: (_err, { orderId }, context) => {
-      if (context?.previousLists) {
-        context.previousLists.forEach(([queryKey, data]) => {
-          queryClient.setQueryData(queryKey, data);
-        });
-      }
-      if (context?.previousDetail) {
-        queryClient.setQueryData(
-          orderKeys.detail(orderId),
-          context.previousDetail,
-        );
-      }
+      context?.previousLists?.forEach(([queryKey, data]) => queryClient.setQueryData(queryKey, data));
+      if (context?.previousDetail) queryClient.setQueryData(orderKeys.detail(orderId), context.previousDetail);
     },
 
-    onSettled: (_data, _error, { orderId }) => {
-      queryClient.invalidateQueries({ queryKey: orderKeys.lists() });
-      queryClient.invalidateQueries({ queryKey: orderKeys.detail(orderId) });
-    },
+    onSettled: (_data, _error, { orderId }) => invalidate(orderId),
   });
 
-  return {
-    updatePaymentStatus: mutate,
-    isPending,
-    isError,
-    error: error as Error | null,
-  };
+  return { updateStatus: mutate, isPending, isError, error: error as Error | null };
 };
 
-/**
- * Hook để khách hàng hủy đơn hàng
- */
+/** Khách tự huỷ đơn */
 export const useCancelOrder = () => {
-  const queryClient = useQueryClient();
-
+  const invalidate = useInvalidateOrder();
   const { mutate, isPending, isError, error } = useMutation({
-    mutationFn: async (orderId: string) => {
-      return await orderService.cancelOrder(orderId);
-    },
-    onSuccess: (_, orderId) => {
-      // Invalidate queries của user
-      queryClient.invalidateQueries({ queryKey: ["orders", "my-orders"] });
-      queryClient.invalidateQueries({ queryKey: orderKeys.detail(orderId) });
-      queryClient.invalidateQueries({ queryKey: orderKeys.lists() });
+    mutationFn: ({ orderId, reason }: { orderId: string; reason?: string }) =>
+      orderService.cancelOrder(orderId, reason),
+    onSuccess: (_data, { orderId }) => invalidate(orderId),
+  });
+  return { cancelOrder: mutate, isPending, isError, error: error as Error | null };
+};
+
+/** Admin/Staff huỷ đơn kèm lý do */
+export const useAdminCancelOrder = () => {
+  const invalidate = useInvalidateOrder();
+  const { mutate, isPending, error } = useMutation({
+    mutationFn: ({ orderId, reason }: { orderId: string; reason: string }) =>
+      orderService.adminCancelOrder(orderId, reason),
+    onSuccess: (_data, { orderId }) => invalidate(orderId),
+  });
+  return { adminCancel: mutate, isPending, error: error as Error | null };
+};
+
+/** Admin ghi nhận đã thu tiền / đã hoàn tiền */
+export const useUpdatePayment = () => {
+  const invalidate = useInvalidateOrder();
+  const { mutate, isPending, error } = useMutation({
+    mutationFn: ({ orderId, action, note }: { orderId: string; action: "mark_paid" | "mark_refunded"; note?: string }) =>
+      orderService.updatePayment(orderId, action, note),
+    onSuccess: (_data, { orderId }) => invalidate(orderId),
+  });
+  return { updatePayment: mutate, isPending, error: error as Error | null };
+};
+
+/** Khách thanh toán lại đơn online */
+export const useRetryPayment = () => {
+  const { mutate, isPending, error } = useMutation({
+    mutationFn: (orderId: string) => orderService.retryPayment(orderId),
+    onSuccess: ({ paymentUrl }) => {
+      window.location.href = paymentUrl;
     },
   });
-
-  return {
-    cancelOrder: mutate,
-    isPending,
-    isError,
-    error: error as Error | null,
-  };
+  return { retryPayment: mutate, isPending, error: error as Error | null };
 };

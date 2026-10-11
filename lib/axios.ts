@@ -63,11 +63,12 @@ const AUTH_ENDPOINTS = [
  * Instance chính dùng cho toàn bộ app.
  * Request interceptor tự động gắn access token vào header.
  */
+// Không đặt Content-Type mặc định: axios tự chọn application/json cho object
+// và multipart/form-data (kèm boundary) cho FormData — ép JSON làm upload hỏng.
 const api = axios.create({
   baseURL: BASE_URL,
   withCredentials: true,
   timeout: 30000,
-  headers: { "Content-Type": "application/json" },
 });
 
 /**

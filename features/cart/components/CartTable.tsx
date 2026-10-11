@@ -1,6 +1,7 @@
 import React from "react";
 import { Trash2 } from "lucide-react";
 import { formatCurrency } from "@/utils/format";
+import { getEffectivePrice, hasActiveSale } from "@/utils/price";
 import { CartItemResponse } from "@/features/cart/types/cart";
 import { QuantityControl } from "@/features/cart/components/QuantityControl";
 import { OptimizedImage } from "@/components/ui/OptimizedImage";
@@ -56,7 +57,12 @@ export const CartTable: React.FC<CartTableProps> = ({
 
  {/* Đơn giá */}
  <td className="px-6 py-6 text-[13px] font-bold text-gray-900 text-center whitespace-nowrap">
+ {formatCurrency(getEffectivePrice(item.product))}
+ {hasActiveSale(item.product) && (
+ <span className="block text-[11px] text-gray-400 line-through font-medium">
  {formatCurrency(item.product.price)}
+ </span>
+ )}
  </td>
 
  {/* Số lượng — dùng QuantityControl thay vì gọi thẳng API */}
@@ -74,7 +80,7 @@ export const CartTable: React.FC<CartTableProps> = ({
  {/* Thành tiền */}
  <td className="px-6 py-6 text-center">
  <span className="font-bold text-[#EE2B5B] text-[13px] whitespace-nowrap">
- {formatCurrency(item.product.price * item.quantity)}
+ {formatCurrency(getEffectivePrice(item.product) * item.quantity)}
  </span>
  </td>
 

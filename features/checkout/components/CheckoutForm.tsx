@@ -1,30 +1,29 @@
-import {
-  RecipientForm,
-  PaymentMethodSection,
-  BankTransferDetails,
-} from "./index";
+import { RecipientForm, PaymentMethodSection } from "./index";
 import { ValidationErrors } from "../utils/formValidation";
 import type { Address } from "@/types/profile";
+import type { PaymentMethodValue } from "@/types/order";
+import { Landmark } from "lucide-react";
 
 interface CheckoutFormProps {
   name: string;
   shippingPhone: string;
   shippingAddress: string;
   note: string;
-  paymentMethod: "bank" | "cod" | "vnpay" | "zalopay";
+  paymentMethod: PaymentMethodValue;
   errors: ValidationErrors;
   selectedAddressId?: string;
   onNameChange: (value: string) => void;
   onShippingPhoneChange: (value: string) => void;
   onShippingAddressChange: (value: string) => void;
   onNoteChange: (value: string) => void;
-  onPaymentMethodChange: (method: "bank" | "cod" | "vnpay" | "zalopay") => void;
+  onPaymentMethodChange: (method: PaymentMethodValue) => void;
   onAddressSelect: (address: Address) => void;
 }
 
 /**
  * CheckoutForm: Form chính của trang thanh toán
- * Gồm: Thông tin giao hàng, Phương thức thanh toán, Chi tiết chuyển khoản (nếu chọn)
+ * Gồm: Thông tin giao hàng, Phương thức thanh toán.
+ * Thông tin chuyển khoản (số tiền + mã đơn + QR) chỉ hiển thị SAU khi đơn đã tạo.
  */
 export function CheckoutForm({
   name,
@@ -43,7 +42,6 @@ export function CheckoutForm({
 }: CheckoutFormProps) {
   return (
     <div className="flex-1 space-y-6 sm:space-y-8 md:space-y-10">
-      {/* Thông tin giao hàng */}
       <RecipientForm
         name={name}
         shippingPhone={shippingPhone}
@@ -58,14 +56,17 @@ export function CheckoutForm({
         onAddressSelect={onAddressSelect}
       />
 
-      {/* Phương thức thanh toán */}
-      <PaymentMethodSection
-        paymentMethod={paymentMethod}
-        onPaymentMethodChange={onPaymentMethodChange}
-      />
+      <PaymentMethodSection paymentMethod={paymentMethod} onPaymentMethodChange={onPaymentMethodChange} />
 
-      {/* Chi tiết chuyển khoản ngân hàng (hiển thị khi chọn thanh toán bằng ngân hàng) */}
-      {paymentMethod === "bank" && <BankTransferDetails />}
+      {paymentMethod === "bank" && (
+        <div className="bg-blue-50 border border-blue-200 rounded-2xl p-4 flex items-start gap-3 text-sm text-blue-900">
+          <Landmark className="w-5 h-5 shrink-0 mt-0.5" />
+          <p>
+            Sau khi bấm <strong>Xác nhận đặt hàng</strong>, bạn sẽ nhận được số tài khoản, số tiền và mã đơn để
+            chuyển khoản (kèm mã QR). Đơn được xác nhận ngay khi shop nhận được tiền.
+          </p>
+        </div>
+      )}
     </div>
   );
 }

@@ -33,8 +33,9 @@ export interface MyOrderItem {
  */
 export interface MyOrder {
   id: string;
+  orderCode: string;
   totalPrice: number;
-  status: "processing" | "shipping" | "completed";
+  status: string;
   name: string | null;
   shippingAddress: string | null;
   shippingPhone: string | null;

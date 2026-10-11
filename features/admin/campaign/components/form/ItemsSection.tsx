@@ -36,6 +36,7 @@ export function ItemsSection({
           </p>
         </div>
         <button
+          type="button"
           onClick={() => setIsPickerOpen(true)}
           className="flex items-center gap-2 bg-slate-900 text-white px-4 py-2 rounded-xl text-xs font-black hover:bg-slate-700 transition-all"
         >
