@@ -3,101 +3,59 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useAuthStore } from "@/stores/auth.store";
 import { useRouter } from "next/navigation";
-import {
-  loginService,
-  loginWithGoogleService,
-  loginWithFacebookService,
-} from "../services/loginService";
+import { loginService, loginWithGoogleService } from "../services/loginService";
 import { LoginPayload, LoginResponse } from "@/types/auth";
 import { CART_QUERY_KEY } from "@/features/cart/hooks/useCart";
+import { broadcastAuth } from "@/lib/axios";
 
 interface UseLoginReturn {
   login: (loginRequest: LoginPayload) => Promise<LoginResponse>;
-  loginWithGoogle: (token: string) => Promise<LoginResponse>;
-  loginWithFacebook: (token: string) => Promise<LoginResponse>;
+  loginWithGoogle: (credential: string) => Promise<LoginResponse>;
   isLoading: boolean;
   error: Error | null;
   isSuccess: boolean;
 }
 
+const isStaffRole = (role?: string) => role === "ADMIN" || role === "STAFF";
+
 /**
- * Custom hook để xử lý login
- * - Gọi API login
- * - Lưu token + user vào Zustand store
- * - Redirect đến trang home sau khi đăng nhập thành công
+ * Đăng nhập (email/mật khẩu hoặc Google ID token):
+ * - lưu token + user vào store, phát cho các tab khác
+ * - xoá cache cũ (giỏ hàng, đơn hàng của người trước)
+ * - chuyển hướng: callbackUrl nội bộ nếu có, admin/staff về dashboard, khách về trang chủ
  */
-export const useLogin = (): UseLoginReturn => {
+export const useLogin = (callbackUrl?: string): UseLoginReturn => {
   const router = useRouter();
   const setAuth = useAuthStore((state) => state.setAuth);
   const queryClient = useQueryClient();
 
   const handleLoginSuccess = (data: LoginResponse) => {
-    setAuth(data.accessToken, {
-      ...data.user,
-      name: data.user.name || data.user.fullName || "",
-    });
-    // Xóa cache cũ của cart để buộc refetch ngay khi MainLayout mount
+    const user = { ...data.user, name: data.user.name || data.user.fullName || "" };
+    setAuth(data.accessToken, user);
+    broadcastAuth({ type: "token", accessToken: data.accessToken, user });
+    queryClient.clear();
     queryClient.removeQueries({ queryKey: CART_QUERY_KEY });
+
+    if (callbackUrl) return router.push(callbackUrl);
+    if (isStaffRole(data.user.role)) return router.push("/admin/dashboard");
+    router.push("/");
   };
 
   const loginMutation = useMutation({
     mutationFn: loginService,
-    onSuccess: (data: LoginResponse) => {
-      handleLoginSuccess(data);
-      if (data.user.role === "ADMIN") return router.push("/admin/dashboard");
-      router.push("/");
-    },
-    onError: (error: Error) => {
-      // console.error("Login failed:", error.message);
-    },
+    onSuccess: handleLoginSuccess,
   });
 
   const loginWithGoogleMutation = useMutation({
     mutationFn: loginWithGoogleService,
-    onSuccess: (data: LoginResponse) => {
-      handleLoginSuccess(data);
-      router.push("/");
-    },
-    onError: (error: Error) => {
-      console.error("Google login failed:", error.message);
-    },
+    onSuccess: handleLoginSuccess,
   });
-
-  const loginWithFacebookMutation = useMutation({
-    mutationFn: loginWithFacebookService,
-    onSuccess: (data: LoginResponse) => {
-      handleLoginSuccess(data);
-      router.push("/");
-    },
-    onError: (error: Error) => {
-      console.error("Facebook login failed:", error.message);
-    },
-  });
-
-  const isLoading =
-    loginMutation.isPending ||
-    loginWithGoogleMutation.isPending ||
-    loginWithFacebookMutation.isPending;
-
-  const error =
-    loginMutation.error ||
-    loginWithGoogleMutation.error ||
-    loginWithFacebookMutation.error;
-
-  const isSuccess =
-    loginMutation.isSuccess ||
-    loginWithGoogleMutation.isSuccess ||
-    loginWithFacebookMutation.isSuccess;
 
   return {
-    login: (loginRequest: LoginPayload) =>
-      loginMutation.mutateAsync(loginRequest),
-    loginWithGoogle: (token: string) =>
-      loginWithGoogleMutation.mutateAsync(token),
-    loginWithFacebook: (token: string) =>
-      loginWithFacebookMutation.mutateAsync(token),
-    isLoading,
-    error: error || null,
-    isSuccess,
+    login: (loginRequest: LoginPayload) => loginMutation.mutateAsync(loginRequest),
+    loginWithGoogle: (credential: string) => loginWithGoogleMutation.mutateAsync(credential),
+    isLoading: loginMutation.isPending || loginWithGoogleMutation.isPending,
+    error: loginMutation.error || loginWithGoogleMutation.error || null,
+    isSuccess: loginMutation.isSuccess || loginWithGoogleMutation.isSuccess,
   };
 };

@@ -13,6 +13,7 @@ export default function PaymentSettings({ data, onSave, saving }: PaymentSetting
   const [uploading, setUploading] = useState(false);
   const defaultBankTransfer = {
     bankName: "",
+    bankCode: "",
     accountNumber: "",
     accountName: "",
     branch: "",
@@ -86,6 +87,21 @@ export default function PaymentSettings({ data, onSave, saving }: PaymentSetting
             className="w-full px-4 py-3 rounded-xl border border-slate-100 bg-slate-50 focus:bg-white focus:ring-2 focus:ring-[#13ec5b]/20 focus:border-[#13ec5b] outline-none transition-all text-sm"
             placeholder="Ví dụ: MB Bank, Vietcombank..."
           />
+        </div>
+
+        {/* Mã ngân hàng VietQR */}
+        <div className="space-y-2">
+          <label className="text-sm font-bold text-slate-700 ml-1">Mã ngân hàng (VietQR)</label>
+          <input
+            type="text"
+            value={formData?.bankTransfer?.bankCode || ""}
+            onChange={(e) => handleChange("bankCode", e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ""))}
+            className="w-full px-4 py-3 rounded-xl border border-slate-100 bg-slate-50 focus:bg-white focus:ring-2 focus:ring-[#13ec5b]/20 focus:border-[#13ec5b] outline-none transition-all text-sm font-mono"
+            placeholder="MB, VCB, TCB, ACB, BIDV..."
+          />
+          <p className="text-[11px] text-slate-400 ml-1">
+            Dùng để sinh mã QR động kèm số tiền và mã đơn cho khách khi chuyển khoản.
+          </p>
         </div>
 
         {/* Số tài khoản */}

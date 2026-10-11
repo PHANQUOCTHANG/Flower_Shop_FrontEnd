@@ -48,6 +48,8 @@ export interface CoreValue {
 
 export interface BankTransfer {
   bankName: string;
+  // Mã ngân hàng VietQR (MB, VCB, TCB, ACB, ...) — dùng sinh QR động theo mã đơn
+  bankCode?: string;
   accountNumber: string;
   accountName: string;
   branch: string;
@@ -56,6 +58,8 @@ export interface BankTransfer {
 
 export interface PaymentConfig {
   bankTransfer: BankTransfer;
+  codEnabled?: boolean;
+  codMaxOrderValue?: number;
 }
 
 export interface SystemSettings {

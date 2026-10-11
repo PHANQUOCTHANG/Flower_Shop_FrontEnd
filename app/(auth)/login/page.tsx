@@ -1,15 +1,21 @@
 "use client";
 
-import { useState } from "react";
+import { Suspense, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { Eye, EyeOff, Flower2, Loader, ArrowLeft } from "lucide-react";
 import { useLogin } from "@/features/auth/login/hooks/useLogin";
 import Alert from "@/components/ui/Alert";
 import { GoogleLogin } from "@react-oauth/google";
 
-export default function LoginPage() {
+function LoginPageContent() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  // Chỉ chấp nhận đường dẫn nội bộ để tránh open redirect
+  const rawCallback = searchParams.get("callbackUrl");
+  const callbackUrl =
+    rawCallback && rawCallback.startsWith("/") && !rawCallback.startsWith("//") ? rawCallback : undefined;
+  const sessionExpired = searchParams.get("session_expired") === "true";
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [rememberMe, setRememberMe] = useState(false);
@@ -18,7 +24,7 @@ export default function LoginPage() {
   const [googleError, setGoogleError] = useState("");
 
   // hooks .
-  const { login, loginWithGoogle, isLoading, error } = useLogin();
+  const { login, loginWithGoogle, isLoading, error } = useLogin(callbackUrl);
 
   // Chỉ gửi ID token (credential) — backend xác minh audience, không nhận access token
   const handleGoogleCredential = async (credential?: string) => {
@@ -113,6 +119,11 @@ export default function LoginPage() {
           </div>
 
           {/* Alerts */}
+          {sessionExpired && !error && !googleError && !successMessage && (
+            <div className="mb-6 animate-in fade-in zoom-in-95 duration-300">
+              <Alert type="warning" message="Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại." onClose={() => {}} autoClose={false} />
+            </div>
+          )}
           {(error || googleError) && (
             <div className="mb-6 animate-in fade-in zoom-in-95 duration-300">
               <Alert type="error" message={googleError || error?.message || ""} onClose={() => setGoogleError("")} autoClose duration={5000} />
@@ -232,5 +243,14 @@ export default function LoginPage() {
         </div>
       </div>
     </div>
+  );
+}
+
+// useSearchParams cần Suspense khi prerender tĩnh
+export default function LoginPage() {
+  return (
+    <Suspense fallback={null}>
+      <LoginPageContent />
+    </Suspense>
   );
 }

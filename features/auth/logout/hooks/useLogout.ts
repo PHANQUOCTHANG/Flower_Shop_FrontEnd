@@ -1,11 +1,14 @@
 "use client";
 
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useAuthStore } from "@/stores/auth.store";
 import { useRouter } from "next/navigation";
 import { logoutService } from "../services/logoutService";
 import { LogoutResponse } from "@/types/auth";
 import { useCartStore } from "@/stores/cart.store";
+import { useWishlistStore } from "@/stores/wishlist.store";
+import { closeSocket } from "@/lib/socket";
+import { broadcastAuth } from "@/lib/axios";
 
 interface UseLogoutReturn {
   logout: () => Promise<LogoutResponse>;
@@ -15,39 +18,33 @@ interface UseLogoutReturn {
 }
 
 /**
- * Custom hook để xử lý logout
- * - Gọi API logout
- * - Xóa auth store
- * - Redirect đến trang login
+ * Đăng xuất: gọi API xoá cookie, dọn toàn bộ dữ liệu riêng tư của phiên
+ * (store auth/giỏ/yêu thích, cache React Query, socket) rồi chuyển hướng.
+ * Dù API lỗi vẫn dọn phía client để người dùng kế tiếp trên cùng máy không thấy dữ liệu cũ.
  */
 export const useLogout = (role?: string | undefined): UseLogoutReturn => {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const clearAuth = useAuthStore((state) => state.logout);
   const clearCart = useCartStore((state) => state.clearCart);
+  const clearWishlist = useWishlistStore((state) => state.clear);
+
+  const cleanupAndRedirect = () => {
+    clearAuth();
+    clearCart();
+    clearWishlist();
+    closeSocket();
+    queryClient.clear();
+    broadcastAuth({ type: "logout" });
+
+    if (!role || role === "CUSTOMER") router.push("/");
+    else router.push("/admin/login");
+  };
 
   const logoutMutation = useMutation({
     mutationFn: logoutService,
-    onSuccess: () => {
-      // Clear auth store
-      clearAuth();
-
-      // Clear cart store
-      clearCart();
-
-
-
-      // Redirect đến trang login
-      if (!role || role === "CUSTOMER") router.push("/");
-      else router.push("/admin/login");
-    },
-    onError: (error: Error) => {
-      console.error("Logout failed:", error.message);
-      // Vẫn clear store và redirect dù lỗi
-      clearAuth();
-
-      if (!role || role === "CUSTOMER") router.push("/");
-      else router.push("/admin/login");
-    },
+    onSuccess: cleanupAndRedirect,
+    onError: cleanupAndRedirect,
   });
 
   return {

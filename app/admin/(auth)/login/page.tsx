@@ -1,6 +1,8 @@
 "use client";
 
-import React, { useState, ChangeEvent, FormEvent } from "react";
+import React, { useState, ChangeEvent, FormEvent, Suspense } from "react";
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import {
   User,
   Lock,
@@ -21,7 +23,7 @@ interface LoginCredentials {
   rememberMe: boolean;
 }
 
-export default function LoginPage() {
+function LoginPageContent() {
   // Trạng thái ẩn/hiện mật khẩu
   const [showPassword, setShowPassword] = useState<boolean>(false);
 
@@ -32,7 +34,13 @@ export default function LoginPage() {
   });
   const [successMessage, setSuccessMessage] = useState("");
 
-  const { login, isLoading, error } = useLogin();
+  const searchParams = useSearchParams();
+  const rawCallback = searchParams.get("callbackUrl");
+  const callbackUrl =
+    rawCallback && rawCallback.startsWith("/admin") && !rawCallback.startsWith("//") ? rawCallback : undefined;
+  const sessionExpired = searchParams.get("session_expired") === "true";
+
+  const { login, isLoading, error } = useLogin(callbackUrl);
 
   const handleInputChange = (e: ChangeEvent<HTMLInputElement>) => {
     const { name, value, type, checked } = e.target;
@@ -52,8 +60,8 @@ export default function LoginPage() {
         rememberMe: credentials.rememberMe,
       });
       setSuccessMessage("Đăng nhập thành công! Chuyển hướng...");
-    } catch (err) {
-      console.error("Login error:", err);
+    } catch {
+      // Lỗi đã được hook đưa vào `error`
     }
   };
 
@@ -93,7 +101,7 @@ export default function LoginPage() {
             </div>
             <div className="flex items-center gap-2 bg-white px-4 py-2 rounded-lg shadow-sm border border-gray-100">
               <Key className="w-3.5 h-3.5 text-blue-600" />
-              <span className="text-[10px] font-bold text-gray-500 uppercase tracking-wider">Mã hóa AES-256</span>
+              <span className="text-[10px] font-bold text-gray-500 uppercase tracking-wider">Phân quyền theo vai trò</span>
             </div>
           </div>
         </div>
@@ -117,6 +125,11 @@ export default function LoginPage() {
             </div>
 
             {/* Alerts */}
+            {sessionExpired && !error && !successMessage && (
+              <div className="mb-6 p-4 bg-amber-50 border border-amber-100 rounded-xl">
+                <p className="text-xs font-semibold text-amber-700">Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại.</p>
+              </div>
+            )}
             {error && (
               <div className="mb-6 p-4 bg-red-50 border border-red-100 rounded-xl">
                 <p className="text-xs font-semibold text-red-600">{error.message || "Xác thực thất bại. Vui lòng thử lại."}</p>
@@ -155,9 +168,9 @@ export default function LoginPage() {
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
                   <label className="block text-[13px] font-bold text-gray-600">Mật khẩu</label>
-                  <a className="text-[12px] font-bold text-blue-600 hover:text-blue-700 transition-colors" href="#">
+                  <Link className="text-[12px] font-bold text-blue-600 hover:text-blue-700 transition-colors" href="/forgot-password">
                     Quên mật khẩu?
-                  </a>
+                  </Link>
                 </div>
                 <div className="relative group">
                   <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none text-gray-400 group-focus-within:text-blue-600 transition-colors">
@@ -235,5 +248,14 @@ export default function LoginPage() {
         </div>
       </div>
     </div>
+  );
+}
+
+// useSearchParams cần Suspense khi prerender tĩnh
+export default function LoginPage() {
+  return (
+    <Suspense fallback={null}>
+      <LoginPageContent />
+    </Suspense>
   );
 }
