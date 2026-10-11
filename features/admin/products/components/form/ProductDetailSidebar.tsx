@@ -1,14 +1,21 @@
-// Sidebar component - cột phải với status, category
+// Sidebar component - cột phải với status, tồn kho, category
 import { Trash2 } from "lucide-react";
 import { StatusSection, CategorySection } from "./index";
+import type { Category } from "./index";
+
+type ProductStatus = "active" | "hidden" | "draft";
 
 interface ProductDetailSidebarProps {
-  status: any;
-  onStatusChange: any;
-  categories: any[];
+  status: ProductStatus;
+  onStatusChange: (value: ProductStatus) => void;
+  isAvailable: boolean;
+  onIsAvailableChange: (value: boolean) => void;
+  stockQuantity: string;
+  onStockQuantityChange: (value: string) => void;
+  categories: Category[];
   selectedCategoryIds: string[];
-  onSelectCategory: any;
-  onAddCategory: any;
+  onSelectCategory: (categoryId: string) => void;
+  onAddCategory: (categoryName: string, thumbFile: File | null, parentId: string | null) => Promise<void>;
   isLoadingCategories: boolean;
   onDeleteProduct?: () => void;
   isDeletingProduct?: boolean;
@@ -18,6 +25,10 @@ interface ProductDetailSidebarProps {
 export function ProductDetailSidebar({
   status,
   onStatusChange,
+  isAvailable,
+  onIsAvailableChange,
+  stockQuantity,
+  onStockQuantityChange,
   categories,
   selectedCategoryIds,
   onSelectCategory,
@@ -28,10 +39,15 @@ export function ProductDetailSidebar({
 }: ProductDetailSidebarProps) {
   return (
     <div className="space-y-6 sm:space-y-8">
-      {/* Trạng thái */}
-      <StatusSection status={status} onStatusChange={onStatusChange} />
+      <StatusSection
+        status={status}
+        onStatusChange={onStatusChange}
+        isAvailable={isAvailable}
+        onIsAvailableChange={onIsAvailableChange}
+        stockQuantity={stockQuantity}
+        onStockQuantityChange={onStockQuantityChange}
+      />
 
-      {/* Danh mục */}
       <CategorySection
         categories={categories}
         selectedCategoryIds={selectedCategoryIds}
@@ -40,8 +56,6 @@ export function ProductDetailSidebar({
         isLoadingCategories={isLoadingCategories}
       />
 
-      {/* Nút xóa sản phẩm - chỉ hiển thị ở edit mode, tách biệt khỏi các
-          thao tác chỉnh sửa thường bằng đường kẻ phân cách phía trên */}
       {onDeleteProduct && (
         <div className="border-t border-slate-200 pt-6">
           <button

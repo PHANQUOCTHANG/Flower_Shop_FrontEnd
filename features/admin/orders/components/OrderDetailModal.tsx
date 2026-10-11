@@ -2,7 +2,7 @@
 
 import React, { useState } from "react";
 import Image from "next/image";
-import { Star, X, Clock, RefreshCw, Wallet, Undo2, Ban } from "lucide-react";
+import { Star, X, Clock, RefreshCw, Wallet, Undo2, Ban, CalendarClock, Gift, StickyNote, Save } from "lucide-react";
 import { StatusBadge, statusLabels } from "./StatusBadge";
 import { OrderActionButtons } from "./OrderActionButtons";
 import {
@@ -11,7 +11,9 @@ import {
   useAdminCancelOrder,
   useUpdatePayment,
   useRetryPayment,
+  useUpdateInternalNote,
 } from "@/features/admin/orders/hooks/useOrder";
+import { useSettingStore } from "@/stores/setting.store";
 import { formatCurrency, formatDate } from "@/utils/format";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { PromptDialog } from "@/components/ui/PromptDialog";
@@ -22,7 +24,8 @@ interface OrderDetailModalProps {
   onClose: () => void;
   onStatusUpdate: (orderId: string, status: string) => void;
   role?: "ADMIN" | "CUSTOMER";
-  onReviewClick?: (productId: string, productName: string, productImage?: string) => void;
+  // Đánh giá theo dòng đơn (orderItemId)
+  onReviewClick?: (orderItemId: string, productName: string, productImage?: string) => void;
   onActionResult?: (message: { type: "success" | "error"; text: string }) => void;
 }
 
@@ -34,6 +37,55 @@ const ACTOR_LABEL: Record<string, string> = {
 
 const formatDateTime = (iso: string) =>
   `${new Date(iso).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" })} ${formatDate(iso)}`;
+
+const formatDeliveryDate = (dateKey: string) => {
+  const [y, m, d] = dateKey.split("-").map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString("vi-VN", { weekday: "long", day: "2-digit", month: "2-digit", year: "numeric" });
+};
+
+// Ghi chú nội bộ của nhân viên (chỉ admin/staff)
+const InternalNote: React.FC<{ orderId: string; value: string | null | undefined; onResult: (type: "success" | "error", text: string) => void }> = ({
+  orderId,
+  value,
+  onResult,
+}) => {
+  const [note, setNote] = useState(value ?? "");
+  const { updateInternalNote, isPending } = useUpdateInternalNote();
+  const dirty = note !== (value ?? "");
+  return (
+    <div className="rounded-xl border border-amber-200 bg-amber-50/60 p-4 space-y-2">
+      <p className="text-xs font-black text-amber-700 uppercase tracking-widest flex items-center gap-1.5">
+        <StickyNote size={14} /> Ghi chú nội bộ (khách không thấy)
+      </p>
+      <textarea
+        value={note}
+        onChange={(e) => setNote(e.target.value)}
+        rows={2}
+        maxLength={2000}
+        placeholder="Ví dụ: khách dặn thay hoa ly bằng hồng; đã gọi xác nhận lúc 9h..."
+        className="w-full text-sm rounded-lg border border-amber-200 bg-white px-3 py-2 outline-none focus:border-amber-400 resize-none"
+      />
+      <div className="flex justify-end">
+        <button
+          type="button"
+          disabled={!dirty || isPending}
+          onClick={() =>
+            updateInternalNote(
+              { orderId, internalNote: note },
+              {
+                onSuccess: () => onResult("success", "Đã lưu ghi chú nội bộ"),
+                onError: (e) => onResult("error", e instanceof Error ? e.message : "Không lưu được ghi chú"),
+              },
+            )
+          }
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-500 text-white text-xs font-bold disabled:opacity-40"
+        >
+          <Save size={12} /> {isPending ? "Đang lưu..." : "Lưu ghi chú"}
+        </button>
+      </div>
+    </div>
+  );
+};
 
 const Timeline: React.FC<{ history: OrderHistoryEntry[] }> = ({ history }) => (
   <ol className="relative border-l border-slate-200 ml-2 space-y-4">
@@ -67,6 +119,7 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
   const { adminCancel, isPending: isAdminCanceling } = useAdminCancelOrder();
   const { updatePayment, isPending: isUpdatingPayment } = useUpdatePayment();
   const { retryPayment, isPending: isRetrying } = useRetryPayment();
+  const deliverySlots = useSettingStore((s) => s.settings?.deliveryConfig?.slots);
 
   const [showConfirm, setShowConfirm] = useState(false);
   const [showAdminCancel, setShowAdminCancel] = useState(false);
@@ -176,13 +229,56 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
                 <p className="text-[11px] font-bold text-slate-400 uppercase">Địa chỉ</p>
                 <p className="font-medium text-slate-800">{order.shippingAddress || "—"}</p>
               </div>
+              {(order.deliveryDate || order.deliverySlot) && (
+                <div>
+                  <p className="text-[11px] font-bold text-slate-400 uppercase flex items-center gap-1">
+                    <CalendarClock size={12} /> Thời gian giao
+                  </p>
+                  <p className="font-bold text-slate-900">
+                    {order.deliveryDate ? formatDeliveryDate(order.deliveryDate) : ""}
+                    {order.deliverySlot
+                      ? ` · ${deliverySlots?.find((s) => s.id === order.deliverySlot)?.label ?? order.deliverySlot}`
+                      : ""}
+                  </p>
+                  <p className="text-[11px] text-slate-500">
+                    {order.callBeforeDelivery ? "Gọi người nhận trước khi giao" : "KHÔNG gọi trước (tạo bất ngờ)"}
+                  </p>
+                </div>
+              )}
+              {(order.senderName || order.senderPhone) && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <p className="text-[11px] font-bold text-slate-400 uppercase">Người đặt</p>
+                    <p className="font-bold text-slate-900">
+                      {order.senderName || "—"}
+                      {order.isAnonymous && (
+                        <span className="ml-2 text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-200 text-slate-700">ẨN DANH</span>
+                      )}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-[11px] font-bold text-slate-400 uppercase">SĐT người đặt</p>
+                    <p className="font-bold text-slate-900">{order.senderPhone || "—"}</p>
+                  </div>
+                </div>
+              )}
+              {order.cardMessage && (
+                <div>
+                  <p className="text-[11px] font-bold text-slate-400 uppercase flex items-center gap-1">
+                    <Gift size={12} /> Lời nhắn trên thiệp
+                  </p>
+                  <p className="font-medium text-slate-800 whitespace-pre-line italic">“{order.cardMessage}”</p>
+                </div>
+              )}
               {order.note && (
                 <div>
-                  <p className="text-[11px] font-bold text-slate-400 uppercase">Lời chúc / ghi chú</p>
-                  <p className="font-medium text-slate-800 whitespace-pre-line italic">“{order.note}”</p>
+                  <p className="text-[11px] font-bold text-slate-400 uppercase">Ghi chú cho shop</p>
+                  <p className="font-medium text-slate-800 whitespace-pre-line">{order.note}</p>
                 </div>
               )}
             </div>
+
+            {role === "ADMIN" && <InternalNote orderId={order.id} value={order.internalNote} onResult={report} />}
 
             {/* Thanh toán */}
             <div className="grid grid-cols-2 gap-4">
@@ -283,7 +379,7 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
                             ) : (
                               <button
                                 type="button"
-                                onClick={() => onReviewClick?.(item.productId, item.productName, item.thumbnail || undefined)}
+                                onClick={() => onReviewClick?.(item.id, item.productName, item.thumbnail || undefined)}
                                 className="inline-flex items-center justify-center gap-1.5 px-3 py-2 bg-primary/10 text-primary hover:bg-primary/20 border border-primary/30 hover:border-primary/60 rounded-lg transition-all font-bold text-xs whitespace-nowrap"
                               >
                                 <Star className="w-4 h-4" />
@@ -296,10 +392,32 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
                     ))}
                   </tbody>
                 </table>
-                <div className="bg-slate-100 px-4 py-4 border-t border-slate-200 flex justify-end">
-                  <div className="text-sm">
-                    <span className="font-bold text-slate-700">Tổng cộng:</span>
-                    <span className="font-black text-lg text-primary ml-2">{formatCurrency(order.totalPrice)}</span>
+                <div className="bg-slate-100 px-4 py-4 border-t border-slate-200 flex flex-col items-end gap-1 text-sm">
+                  <div className="flex gap-6">
+                    <span className="text-slate-500">Tạm tính</span>
+                    <span className="font-bold text-slate-800 w-28 text-right">{formatCurrency(order.subtotal ?? order.totalPrice)}</span>
+                  </div>
+                  <div className="flex gap-6">
+                    <span className="text-slate-500">Phí giao hàng</span>
+                    <span className="font-bold text-slate-800 w-28 text-right">
+                      {order.shippingFee ? formatCurrency(order.shippingFee) : "Miễn phí"}
+                    </span>
+                  </div>
+                  {!!order.surcharge && (
+                    <div className="flex gap-6">
+                      <span className="text-slate-500">Phụ thu</span>
+                      <span className="font-bold text-slate-800 w-28 text-right">{formatCurrency(order.surcharge)}</span>
+                    </div>
+                  )}
+                  {!!order.discountAmount && (
+                    <div className="flex gap-6">
+                      <span className="text-slate-500">Giảm giá{order.couponCode ? ` (${order.couponCode})` : ""}</span>
+                      <span className="font-bold text-emerald-600 w-28 text-right">-{formatCurrency(order.discountAmount)}</span>
+                    </div>
+                  )}
+                  <div className="flex gap-6 pt-2 mt-1 border-t border-slate-300">
+                    <span className="font-bold text-slate-700">Tổng cộng</span>
+                    <span className="font-black text-lg text-primary w-28 text-right">{formatCurrency(order.totalPrice)}</span>
                   </div>
                 </div>
               </div>

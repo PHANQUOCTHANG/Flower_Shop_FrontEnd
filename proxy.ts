@@ -3,8 +3,8 @@ import { jwtVerify } from "jose";
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
-// Routes yêu cầu đăng nhập (user thông thường)
-const PROTECTED_CLIENT_ROUTES = ["/cart", "/checkout", "/profile", "/order-completed", "/favorite"];
+// Routes yêu cầu đăng nhập (user thông thường). /cart mở cho khách vãng lai (giỏ lưu trình duyệt).
+const PROTECTED_CLIENT_ROUTES = ["/checkout", "/profile", "/order-completed", "/favorite"];
 
 // Vai trò được vào khung quản trị (STAFF bị API giới hạn theo ma trận quyền)
 const ADMIN_AREA_ROLES = new Set(["ADMIN", "STAFF"]);
@@ -104,7 +104,6 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
 
 export const config = {
   matcher: [
-    "/cart/:path*",
     "/checkout/:path*",
     "/profile/:path*",
     "/order-completed/:path*",

@@ -26,6 +26,8 @@ interface AuthState {
 
   setAuth: (token: string, user: User) => void;
   setAccessToken: (token: string) => void;
+  // Cập nhật hồ sơ (tên, sđt, ảnh) mà không đụng token
+  updateUser: (patch: Partial<User>) => void;
   logout: () => void;
   setSessionReady: () => void;
 }
@@ -55,6 +57,11 @@ export const useAuthStore = create<AuthState>()(
           isAuthenticated: true,
           isSessionReady: true,
         }),
+
+      updateUser: (patch) =>
+        set((state) => ({
+          user: state.user ? { ...state.user, ...patch, name: patch.fullName ?? patch.name ?? state.user.name } : state.user,
+        })),
 
       logout: () =>
         set({

@@ -16,6 +16,8 @@ import {
   Bell,
   Layers,
   Percent,
+  Truck,
+  Ticket,
 } from "lucide-react";
 import { useLogout } from "@/features/auth/logout/hooks";
 import { useAuthStore } from "@/stores/auth.store";
@@ -154,6 +156,18 @@ export const Sidebar: FC<SidebarProps> = ({ currentPath, onNavigate, isOpen, onC
           label="Danh mục"
           active={currentPath === "categories"}
           onClick={() => handleNavigate("categories")}
+        />
+        <SidebarLink
+          icon={Ticket}
+          label="Mã giảm giá"
+          active={currentPath === "coupons"}
+          onClick={() => handleNavigate("coupons")}
+        />
+        <SidebarLink
+          icon={Truck}
+          label="Vận chuyển"
+          active={currentPath === "shipping"}
+          onClick={() => handleNavigate("shipping")}
         />
         <SidebarLink
           icon={ShoppingBag}

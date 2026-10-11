@@ -149,6 +149,17 @@ export const useUpdatePayment = () => {
   return { updatePayment: mutate, isPending, error: error as Error | null };
 };
 
+/** Nhân viên lưu ghi chú nội bộ */
+export const useUpdateInternalNote = () => {
+  const invalidate = useInvalidateOrder();
+  const { mutate, isPending, error } = useMutation({
+    mutationFn: ({ orderId, internalNote }: { orderId: string; internalNote: string }) =>
+      orderService.updateInternalNote(orderId, internalNote),
+    onSuccess: (_data, { orderId }) => invalidate(orderId),
+  });
+  return { updateInternalNote: mutate, isPending, error: error as Error | null };
+};
+
 /** Khách thanh toán lại đơn online */
 export const useRetryPayment = () => {
   const { mutate, isPending, error } = useMutation({

@@ -52,6 +52,16 @@ export interface OrderHistoryEntry {
   createdAt: string;
 }
 
+export interface OrderAddress {
+  provinceCode: string | null;
+  provinceName: string | null;
+  districtCode: string | null;
+  districtName: string | null;
+  wardCode: string | null;
+  wardName: string | null;
+  streetDetail: string | null;
+}
+
 export interface OrderResponse {
   id: string;
   orderCode: string;
@@ -69,6 +79,29 @@ export interface OrderResponse {
   paymentExpiresAt: string | null;
   createdAt: string;
   updatedAt: string;
+
+  // Các khoản tiền
+  subtotal: number;
+  shippingFee: number;
+  surcharge: number;
+  discountAmount: number;
+  couponCode: string | null;
+
+  // Giao hàng
+  deliveryDate: string | null; // YYYY-MM-DD
+  deliverySlot: string | null;
+  callBeforeDelivery: boolean;
+
+  // Người gửi & thiệp
+  senderName: string | null;
+  senderPhone: string | null;
+  isAnonymous: boolean;
+  cardMessage: string | null;
+
+  address: OrderAddress;
+  // Chỉ nhân viên nhận được
+  internalNote?: string | null;
+
   items: OrderItemDetail[];
   payments?: OrderPayment[];
   history?: OrderHistoryEntry[];
@@ -85,14 +118,91 @@ export interface OrdersPaginatedResponse {
   };
 }
 
+// ─── Giao hàng theo khung giờ ─────────────────────────────────────────────
+export interface DeliverySlot {
+  id: string;
+  label: string;
+  start: string;
+  end: string;
+  surcharge?: number;
+  isExpress?: boolean;
+  available: boolean;
+  reason?: string;
+}
+
+export interface DeliveryDayInfo {
+  date: string; // YYYY-MM-DD
+  isHoliday: boolean;
+  isPeakDay: boolean;
+  peakLabel?: string;
+  slots: DeliverySlot[];
+}
+
+// ─── Xem trước đơn (server tính) ──────────────────────────────────────────
+export interface OrderPreviewRequest {
+  provinceCode?: string;
+  districtCode?: string;
+  deliveryDate?: string;
+  deliverySlot?: string;
+  paymentMethod?: PaymentMethodValue;
+  couponCode?: string;
+}
+
+export interface PricedLine {
+  productId: string;
+  name: string;
+  sku: string | null;
+  thumbnail: string | null;
+  quantity: number;
+  unitPrice: number;
+  originalPrice: number;
+  lineTotal: number;
+  isSale: boolean;
+  available: boolean;
+  unavailableReason?: string;
+  maxQuantity: number | null;
+}
+
+export interface OrderPreview {
+  lines: PricedLine[];
+  subtotal: number;
+  shippingFee: number;
+  surcharge: number;
+  discountAmount: number;
+  total: number;
+  shipping: { supported: boolean; isFree: boolean; zoneLabel?: string; reason?: string };
+  delivery: { ok: boolean; reason?: string; slotLabel?: string; peakLabel?: string };
+  coupon: { code: string; valid: boolean; reason?: string; freeShipping: boolean } | null;
+  warnings: string[];
+  errors: string[];
+}
+
 // ─── Đặt hàng ──────────────────────────────────────────────────────────────
 // Server tính tiền từ giỏ hàng — client không gửi items/totalPrice
 export interface CreateOrderData {
+  // Người nhận
   name: string;
-  shippingAddress: string;
   shippingPhone: string;
-  paymentMethod: PaymentMethodValue;
+  provinceCode: string;
+  provinceName: string;
+  districtCode: string;
+  districtName: string;
+  wardCode: string;
+  wardName: string;
+  streetDetail: string;
+  // Người đặt
+  senderName?: string;
+  senderPhone?: string;
+  isAnonymous?: boolean;
+  callBeforeDelivery?: boolean;
+  // Thiệp & ghi chú
+  cardMessage?: string;
   note?: string;
+  // Giao hàng
+  deliveryDate: string;
+  deliverySlot: string;
+  paymentMethod: PaymentMethodValue;
+  couponCode?: string;
 }
 
 export interface CreateOrderResult {

@@ -1,69 +1,64 @@
 import { useState, useCallback } from "react";
-import { useParams, useRouter } from "next/navigation";
-import { useAuthStore } from "@/stores/auth.store";
+import { useParams } from "next/navigation";
 // Dùng hook chuyên biệt của feature product-detail (có sẵn addToCart, similarProducts)
 import { useProductDetail } from "@/features/product-detail/hooks/useProductDetail";
+import { getMaxPurchaseQty, isProductPurchasable } from "@/types/product";
 
 export function useProductDetailLogic() {
   const params = useParams();
-  const router = useRouter();
-  // Lấy slug từ URL params
   const slug = params.slug as string;
 
-  // --- Auth ---
-  const isLogin = useAuthStore((state) => state.isAuthenticated);
-
-  // --- Lấy dữ liệu sản phẩm & sản phẩm tương tự (Fetch Data) ---
   const {
     product,
     similarProducts,
     loading,
     error,
-    addToCart,       // hàm addToCart do hook tự quản lý
-    isAddingToCart,  // trạng thái đang thêm vào giỏ
+    addToCart,
+    isAddingToCart,
   } = useProductDetail({ slug });
 
-  // --- Trạng thái cục bộ (Local State) ---
   const [activeTab, setActiveTab] = useState<"description" | "reviews">("description");
-  const [quantity, setQuantity] = useState(1);
-  const [activeImage, setActiveImage] = useState(0); // Chỉ số ảnh hiện tại trong Gallery
-  const [alert, setAlert] = useState<{
-    type: "success" | "error";
-    message: string;
-  } | null>(null);
+  const [rawQuantity, setQuantity] = useState(1);
+  const [activeImage, setActiveImage] = useState(0);
+  const [alert, setAlert] = useState<{ type: "success" | "error"; message: string } | null>(null);
 
-  // --- Các hàm xử lý (Handlers) ---
+  // Còn mua được không + tối đa bao nhiêu (tồn kho / 50 mỗi dòng)
+  const isAvailable = product ? isProductPurchasable(product) : true;
+  const maxQuantity = product ? getMaxPurchaseQty(product) : 50;
+  // Tồn kho giảm trong lúc xem → số lượng hiển thị không vượt mức còn mua được
+  const quantity = Math.max(1, Math.min(rawQuantity, Math.max(1, maxQuantity)));
 
-  // Hiển thị thông báo nhanh
   const showAlert = useCallback((type: "success" | "error", message: string) => {
     setAlert({ type, message });
   }, []);
 
-  // Thay đổi số lượng (tăng/giảm)
-  const handleQuantityChange = useCallback((type: "inc" | "dec") => {
-    setQuantity((prev) => {
-      if (type === "inc") return prev + 1;
-      if (type === "dec" && prev > 1) return prev - 1;
-      return prev;
-    });
-  }, []);
+  const handleQuantityChange = useCallback(
+    (type: "inc" | "dec") => {
+      setQuantity((prev) => {
+        if (type === "inc") return Math.min(prev + 1, maxQuantity);
+        if (type === "dec" && prev > 1) return prev - 1;
+        return prev;
+      });
+    },
+    [maxQuantity],
+  );
 
-  // Thêm sản phẩm vào giỏ hàng
+  // Thêm vào giỏ — khách vãng lai cũng được (giỏ lưu trình duyệt, gộp khi đăng nhập)
   const handleAddToCart = useCallback(
     async (qty: number) => {
-      if (!isLogin) {
-        showAlert("error", "Vui lòng đăng nhập để thêm sản phẩm vào giỏ hàng");
+      if (!isAvailable) {
+        showAlert("error", "Sản phẩm tạm hết hàng");
         return;
       }
       try {
         await addToCart(qty);
         showAlert("success", "Thêm vào giỏ hàng thành công!");
         setQuantity(1);
-      } catch {
-        showAlert("error", "Có lỗi xảy ra khi thêm vào giỏ hàng");
+      } catch (err) {
+        showAlert("error", err instanceof Error ? err.message : "Có lỗi xảy ra khi thêm vào giỏ hàng");
       }
     },
-    [isLogin, addToCart, showAlert],
+    [isAvailable, addToCart, showAlert],
   );
 
   return {
@@ -78,6 +73,8 @@ export function useProductDetailLogic() {
       activeImage,
       alert,
       isAdding: isAddingToCart,
+      isAvailable,
+      maxQuantity,
     },
     actions: {
       setActiveTab,

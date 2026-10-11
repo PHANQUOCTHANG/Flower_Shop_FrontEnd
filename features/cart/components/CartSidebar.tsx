@@ -1,44 +1,25 @@
-import { OrderSummary, PromoCode } from "./index";
+import { OrderSummary } from "./index";
 
 interface CartSidebarProps {
   itemCount: number;
   subtotal: number;
-  shippingFee: number;
-  total: number;
-  promoCode: string;
-  onPromoCodeChange: (code: string) => void;
-  onPromoCodeApply: () => void;
+  isGuest?: boolean;
+  hasUnavailable?: boolean;
   onCheckout: () => void;
 }
 
-// Sidebar phải: tóm tắt đơn hàng & mã khuyến mãi
-export function CartSidebar({
-  itemCount,
-  subtotal,
-  shippingFee,
-  total,
-  promoCode,
-  onPromoCodeChange,
-  onPromoCodeApply,
-  onCheckout,
-}: CartSidebarProps) {
+// Sidebar phải: tóm tắt đơn hàng. Phí giao, phụ thu và mã giảm giá tính ở bước thanh toán
+// (cần địa chỉ + ngày giao) nên không hiển thị ở đây.
+export function CartSidebar({ itemCount, subtotal, isGuest, hasUnavailable, onCheckout }: CartSidebarProps) {
   return (
     <div className="w-full lg:w-[380px] space-y-6">
-      {/* Tóm tắt đơn hàng */}
       <OrderSummary
         itemCount={itemCount}
         subtotal={subtotal}
-        shippingFee={shippingFee}
-        total={total}
+        isGuest={isGuest}
         onCheckout={onCheckout}
-        isCheckoutDisabled={itemCount === 0}
-      />
-
-      {/* Mã khuyến mãi */}
-      <PromoCode
-        promoCode={promoCode}
-        onPromoCodeChange={onPromoCodeChange}
-        onApply={onPromoCodeApply}
+        isCheckoutDisabled={itemCount === 0 || !!hasUnavailable}
+        disabledReason={hasUnavailable ? "Vui lòng xoá sản phẩm hết hàng / ngừng bán khỏi giỏ" : undefined}
       />
     </div>
   );

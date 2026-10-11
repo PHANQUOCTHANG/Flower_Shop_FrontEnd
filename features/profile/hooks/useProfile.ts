@@ -1,8 +1,10 @@
 "use client";
 
-import { useQuery, UseQueryResult } from "@tanstack/react-query";
-import { profileService } from "@/features/profile/services/profileService";
-import { MyOrder, MyOrdersResponse } from "@/types/profile";
+import { useMutation, useQuery, UseQueryResult } from "@tanstack/react-query";
+import { profileService, type UpdateProfilePayload } from "@/features/profile/services/profileService";
+import { MyOrder, MyOrdersResponse, UserProfile } from "@/types/profile";
+import { useAuthStore } from "@/stores/auth.store";
+import { getErrorMessage } from "@/utils/httpError";
 
 // ─── Constants ─────────────────────────────────────────────────────────────
 
@@ -28,7 +30,6 @@ export const useGetMyOrders = (
 
 /**
  * Wrapper để lấy danh sách đơn hàng được format cho display
- * Chuyển đổi API response sang định dạng display
  */
 export const useFetchMyOrders = (
   params?: { page?: number; limit?: number; status?: string; sort?: string },
@@ -47,3 +48,28 @@ export const useFetchMyOrders = (
     refetch,
   };
 };
+
+// Đồng bộ hồ sơ mới vào auth store (header, sidebar đổi theo ngay)
+const syncUser = (profile: UserProfile) => {
+  useAuthStore.getState().updateUser({
+    fullName: profile.fullName,
+    name: profile.fullName,
+    phone: profile.phone,
+    avatar: profile.avatar ?? null,
+  });
+};
+
+export const useUpdateProfile = () =>
+  useMutation({
+    mutationFn: (payload: UpdateProfilePayload) => profileService.updateProfile(payload),
+    onSuccess: syncUser,
+    onError: (error) => {
+      throw new Error(getErrorMessage(error, "Không cập nhật được hồ sơ"));
+    },
+  });
+
+export const useUploadAvatar = () =>
+  useMutation({
+    mutationFn: (file: File) => profileService.uploadAvatar(file),
+    onSuccess: syncUser,
+  });

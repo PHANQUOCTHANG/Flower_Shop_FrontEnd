@@ -77,6 +77,9 @@ export function useProductForm() {
   const [price, setPrice] = useState("");
   const [comparePrice, setComparePrice] = useState("");
   const [sku, setSku] = useState("");
+  // GĐ3: còn hàng / tồn kho ("" = không theo dõi tồn)
+  const [isAvailable, setIsAvailable] = useState(true);
+  const [stockQuantity, setStockQuantity] = useState("");
 
   // ===== STATE: CATEGORY =====
   // State chứa toàn bộ danh sách danh mục và các danh mục đang được người dùng tick chọn
@@ -267,6 +270,8 @@ export function useProductForm() {
     setPrice("");
     setComparePrice("");
     setSku("");
+    setIsAvailable(true);
+    setStockQuantity("");
     setImages([]);
     setInitialPrimaryImageId(null);
     setHadInitialThumbnail(false);
@@ -295,6 +300,11 @@ export function useProductForm() {
     const trimmedSku = sku.trim();
     if (trimmedSku.length > 100) return "Mã SKU tối đa 100 ký tự.";
 
+    if (stockQuantity !== "") {
+      const parsedStock = Number(stockQuantity);
+      if (!Number.isInteger(parsedStock) || parsedStock < 0) return "Tồn kho phải là số nguyên không âm.";
+    }
+
     // Validation for shortDescription is handled in the component or page since it's now a ref
     // The length limit validation might need to extract text from HTML, but we'll let the user
     // handle HTML length, or just keep it simple.
@@ -309,6 +319,8 @@ export function useProductForm() {
     setPrice(String(product.price ?? ""));
     setComparePrice(String(product.comparePrice ?? ""));
     setSku(product.sku || "");
+    setIsAvailable(product.isAvailable ?? true);
+    setStockQuantity(product.stockQuantity == null ? "" : String(product.stockQuantity));
 
     if (product.categories) {
       const categoryIds = product.categories.map((cat: ProductCategory) =>
@@ -362,6 +374,8 @@ export function useProductForm() {
       price,
       comparePrice,
       sku,
+      isAvailable,
+      stockQuantity,
       categories,
       selectedCategoryIds,
       images,
@@ -378,6 +392,8 @@ export function useProductForm() {
       setPrice,
       setComparePrice,
       setSku,
+      setIsAvailable,
+      setStockQuantity,
       setSelectedCategoryIds,
       setImages,
       setDeletedImageIds,

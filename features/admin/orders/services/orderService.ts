@@ -100,6 +100,12 @@ export const orderService = {
     return unwrap(res, "Không cập nhật được thanh toán");
   },
 
+  // Nhân viên lưu ghi chú nội bộ
+  async updateInternalNote(orderId: string, internalNote: string): Promise<OrderResponse> {
+    const res = await api.patch<ApiResponse<OrderResponse>>(`/orders/${orderId}/internal-note`, { internalNote });
+    return unwrap(res, "Không lưu được ghi chú nội bộ");
+  },
+
   // Khách thanh toán lại đơn online đang chờ
   async retryPayment(orderId: string): Promise<{ paymentUrl: string; order: OrderResponse }> {
     const res = await api.post<ApiResponse<{ paymentUrl: string; order: OrderResponse }>>(`/orders/${orderId}/pay`);

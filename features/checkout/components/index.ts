@@ -1,5 +1,10 @@
 // Export tất cả các components checkout
 export { RecipientForm } from "./RecipientForm";
+export { AddressFields } from "./AddressFields";
+export { SenderSection } from "./SenderSection";
+export { DeliveryTimeSection } from "./DeliveryTimeSection";
+export { CardMessageSection } from "./CardMessageSection";
+export { CouponInput } from "./CouponInput";
 export { PaymentMethodSection } from "./PaymentMethodSection";
 export { OrderSummaryCheckout } from "./OrderSummaryCheckout";
 export { SupportSection } from "./SupportSection";

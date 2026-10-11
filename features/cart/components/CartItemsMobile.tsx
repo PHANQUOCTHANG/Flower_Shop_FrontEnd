@@ -61,6 +61,7 @@ export const CartItemsMobile: React.FC<CartItemsMobileProps> = ({
  <QuantityControl
  quantity={item.quantity}
  productId={item.product.id}
+ max={item.product.stockQuantity == null ? 50 : Math.min(50, Math.max(1, item.product.stockQuantity))}
  onUpdateQuantity={onUpdateQuantity}
  variant="mobile"
  />

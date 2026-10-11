@@ -1,41 +1,32 @@
 import { OrderSummaryCheckout, SupportSection } from "./index";
-
-import { CartItemResponse } from "@/features/cart/types/cart";
+import type { CheckoutState, CheckoutActions } from "../hooks/useCheckoutPageLogic";
 
 interface CheckoutSidebarProps {
-  cartItems: CartItemResponse[];
-  subtotal: number;
-  total: number;
-  isLoading: boolean;
-  onConfirmOrder: () => void;
-  paymentMethod: "bank" | "cod" | "vnpay" | "zalopay";
+  state: CheckoutState;
+  actions: CheckoutActions;
 }
 
 /**
  * CheckoutSidebar: Sidebar phải trang checkout
- * Gồm: Tóm tắt đơn hàng + Nút xác nhận, Phần hỗ trợ khách hàng
+ * Gồm: Tóm tắt đơn hàng (số do server tính) + Nút xác nhận, Phần hỗ trợ khách hàng
  */
-export function CheckoutSidebar({
-  cartItems,
-  subtotal,
-  total,
-  isLoading,
-  onConfirmOrder,
-  paymentMethod,
-}: CheckoutSidebarProps) {
+export function CheckoutSidebar({ state, actions }: CheckoutSidebarProps) {
   return (
     <div className="w-full space-y-6">
-      {/* Tóm tắt đơn hàng */}
       <OrderSummaryCheckout
-        cartItems={cartItems}
-        subtotal={subtotal}
-        total={total}
-        onConfirmOrder={onConfirmOrder}
-        isLoading={isLoading}
-        paymentMethod={paymentMethod}
+        cartItems={state.cartItems || []}
+        subtotal={state.cartTotal}
+        preview={state.preview}
+        previewLoading={state.previewLoading}
+        couponInput={state.couponInput}
+        appliedCoupon={state.appliedCoupon}
+        couponError={state.couponError}
+        onCouponInputChange={actions.setCouponInput}
+        onApplyCoupon={actions.applyCoupon}
+        onRemoveCoupon={actions.removeCoupon}
+        onConfirmOrder={actions.handleConfirmOrder}
+        isLoading={state.isCreatingOrder}
       />
-
-      {/* Phần hỗ trợ khách hàng */}
       <SupportSection />
     </div>
   );

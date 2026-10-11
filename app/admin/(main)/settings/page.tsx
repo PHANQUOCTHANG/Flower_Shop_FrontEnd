@@ -8,10 +8,13 @@ import SocialSettings from "@/features/admin/settings/components/SocialSettings"
 import BannerSettings from "@/features/admin/settings/components/BannerSettings";
 import AboutSettings from "@/features/admin/settings/components/AboutSettings";
 import PaymentSettings from "@/features/admin/settings/components/PaymentSettings";
+import DeliverySettings from "@/features/admin/settings/components/DeliverySettings";
+import PoliciesSettings from "@/features/admin/settings/components/PoliciesSettings";
 import { Loading } from "@/components/ui/Loading";
-import { CreditCard } from "lucide-react";
+import { CreditCard, Truck, FileText } from "lucide-react";
+import type { SystemSettings } from "@/features/admin/settings/types/settings.types";
 
-type TabType = "general" | "social" | "banners" | "about" | "payment";
+type TabType = "general" | "social" | "banners" | "about" | "payment" | "delivery" | "policies";
 
 export default function SettingsPage() {
   const [activeTab, setActiveTab] = useState<TabType>("general");
@@ -21,7 +24,7 @@ export default function SettingsPage() {
   if (loading) return <Loading />;
   if (!settings) return <div className="p-10 text-center text-slate-500">Không thể tải cấu hình.</div>;
 
-  const handleUpdate = async (key: any, value: any) => {
+  const handleUpdate = async (key: keyof SystemSettings, value: unknown) => {
     setMessage(null);
     const result = await updateSetting(key, value);
     if (result.success) {
@@ -38,6 +41,8 @@ export default function SettingsPage() {
     { id: "banners", label: "Banner Trang chủ", icon: ImageIcon },
     { id: "about", label: "Trang giới thiệu", icon: Layout },
     { id: "payment", label: "Thanh toán", icon: CreditCard },
+    { id: "delivery", label: "Giao hàng", icon: Truck },
+    { id: "policies", label: "Chính sách", icon: FileText },
   ];
 
   return (
@@ -126,6 +131,22 @@ export default function SettingsPage() {
             <PaymentSettings
               data={settings.paymentConfig}
               onSave={(data) => handleUpdate("paymentConfig", data)}
+              saving={saving}
+            />
+          )}
+          {activeTab === "delivery" && (
+            <DeliverySettings
+              delivery={settings.deliveryConfig}
+              shipping={settings.shippingConfig}
+              onSaveDelivery={(data) => handleUpdate("deliveryConfig", data)}
+              onSaveShipping={(data) => handleUpdate("shippingConfig", data)}
+              saving={saving}
+            />
+          )}
+          {activeTab === "policies" && (
+            <PoliciesSettings
+              data={settings.policies}
+              onSave={(data) => handleUpdate("policies", data)}
               saving={saving}
             />
           )}

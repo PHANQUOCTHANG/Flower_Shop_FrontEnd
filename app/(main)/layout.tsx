@@ -6,7 +6,8 @@ import Header from "@/components/layout/client/Header";
 import Footer from "@/components/layout/client/Footer";
 import FloatingActions from "@/components/layout/client/FloatingActions";
 import { useAuthStore } from "@/stores/auth.store";
-import { useFetchCart, CART_QUERY_KEY } from "@/features/cart/hooks/useCart";
+import { useFetchCart, CART_QUERY_KEY, useMergeGuestCart } from "@/features/cart/hooks/useCart";
+import { useGuestCartStore } from "@/stores/guestCart.store";
 import { useSettingStore } from "@/stores/setting.store";
 import { useWishlistStore } from "@/stores/wishlist.store";
 import { wishlistService } from "@/features/wishlist/services/wishlistService";
@@ -35,6 +36,7 @@ export default function MainLayout({
   const prevLoggedIn = useRef(false);
   const setWishlistIds = useWishlistStore((state) => state.setIds);
   const clearWishlist = useWishlistStore((state) => state.clear);
+  const { mutate: mergeGuestCart } = useMergeGuestCart();
 
   useEffect(() => {
     if (isSessionReady) {
@@ -50,12 +52,17 @@ export default function MainLayout({
     const wasLoggedIn = prevLoggedIn.current;
     prevLoggedIn.current = isLoggedIn;
 
-    // Chỉ trigger khi transition false → true (vừa login)
+    // Chỉ trigger khi transition false → true (vừa login / khôi phục phiên)
     if (!wasLoggedIn && isLoggedIn && isSessionReady) {
-      queryClient.invalidateQueries({ queryKey: CART_QUERY_KEY });
+      // Giỏ khách vãng lai (nếu có) → gộp vào giỏ tài khoản rồi mới tải lại giỏ
+      if (useGuestCartStore.getState().items.length > 0) {
+        mergeGuestCart();
+      } else {
+        queryClient.invalidateQueries({ queryKey: CART_QUERY_KEY });
+      }
       wishlistService.getWishlistIds().then(setWishlistIds).catch(console.error);
     }
-  }, [isLoggedIn, isSessionReady, queryClient, setWishlistIds]);
+  }, [isLoggedIn, isSessionReady, queryClient, setWishlistIds, mergeGuestCart]);
 
   return (
     <div className="flex flex-col min-h-screen">

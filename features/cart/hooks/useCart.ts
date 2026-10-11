@@ -3,7 +3,10 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { cartService } from "@/features/cart/services/cartService";
 import { useCartStore } from "@/stores/cart.store";
+import { useGuestCartStore, type GuestCartProduct } from "@/stores/guestCart.store";
+import { useAuthStore } from "@/stores/auth.store";
 import { CartItemResponse } from "@/types/cart";
+import { getEffectivePrice } from "@/utils/price";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -13,15 +16,19 @@ interface CartQueryData {
   };
 }
 
+export interface AddToCartVariables {
+  productId: string;
+  quantity: number;
+  // Ảnh chụp sản phẩm để giỏ khách vãng lai hiển thị được (không bắt buộc khi đã đăng nhập)
+  product?: GuestCartProduct;
+}
+
 // ─── Constants ────────────────────────────────────────────────────────────────
 
 export const CART_QUERY_KEY = ["cart"] as const;
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
-/**
- * Cập nhật quantity của một item trong React Query cache (không trigger refetch).
- */
 const patchQuantityInCache = (
   old: CartQueryData | undefined,
   productId: string,
@@ -37,6 +44,12 @@ const patchQuantityInCache = (
       ),
     },
   };
+};
+
+const useIsGuest = () => {
+  const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
+  const isSessionReady = useAuthStore((s) => s.isSessionReady);
+  return isSessionReady && !isAuthenticated;
 };
 
 // ─── Hook: Fetch cart ─────────────────────────────────────────────────────────
@@ -63,8 +76,26 @@ export const useFetchCart = (enabled = true) => {
       }
     },
     enabled,
-    // Không tự refetch khi focus lại tab — tránh reset UI đột ngột
     refetchOnWindowFocus: false,
+  });
+};
+
+// ─── Hook: Gộp giỏ khách vãng lai sau đăng nhập ───────────────────────────────
+
+export const useMergeGuestCart = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async () => {
+      const guest = useGuestCartStore.getState();
+      const payload = guest.toMergePayload();
+      if (payload.length === 0) return null;
+      const result = await cartService.mergeCart(payload);
+      guest.clear();
+      return result;
+    },
+    onSettled: async () => {
+      await queryClient.refetchQueries({ queryKey: CART_QUERY_KEY });
+    },
   });
 };
 
@@ -73,18 +104,19 @@ export const useFetchCart = (enabled = true) => {
 export const useAddToCart = () => {
   const queryClient = useQueryClient();
   const { setError } = useCartStore();
+  const isGuest = useIsGuest();
 
   return useMutation({
-    mutationFn: ({
-      productId,
-      quantity,
-    }: {
-      productId: string;
-      quantity: number;
-    }) => cartService.addItem(productId, quantity),
+    mutationFn: async ({ productId, quantity, product }: AddToCartVariables) => {
+      if (isGuest) {
+        if (!product) throw new Error("Thiếu thông tin sản phẩm");
+        useGuestCartStore.getState().addItem(product, quantity);
+        return;
+      }
+      await cartService.addItem(productId, quantity);
+    },
     onSuccess: async () => {
-      // Refetch cart ngay để update header + cart page
-      await queryClient.refetchQueries({ queryKey: CART_QUERY_KEY });
+      if (!isGuest) await queryClient.refetchQueries({ queryKey: CART_QUERY_KEY });
       setError(null);
     },
     onError: (error: unknown) => {
@@ -102,18 +134,23 @@ export const useAddToCart = () => {
 export const useRemoveFromCart = () => {
   const queryClient = useQueryClient();
   const { removeItem, setError, setItems } = useCartStore();
+  const isGuest = useIsGuest();
 
   return useMutation({
-    mutationFn: (productId: string) => cartService.removeItem(productId),
+    mutationFn: async (productId: string) => {
+      if (isGuest) {
+        useGuestCartStore.getState().removeItem(productId);
+        return;
+      }
+      await cartService.removeItem(productId);
+    },
 
     onMutate: async (productId) => {
+      if (isGuest) return { previousData: undefined };
       await queryClient.cancelQueries({ queryKey: CART_QUERY_KEY });
-
-      // Snapshot để rollback nếu lỗi
       const previousData =
         queryClient.getQueryData<CartQueryData>(CART_QUERY_KEY);
 
-      // Optimistic: xóa khỏi React Query cache
       queryClient.setQueryData<CartQueryData>(CART_QUERY_KEY, (old) => {
         if (!old?.data?.items) return old;
         return {
@@ -127,7 +164,6 @@ export const useRemoveFromCart = () => {
         };
       });
 
-      // Optimistic: xóa khỏi Zustand store
       removeItem(productId);
       setError(null);
 
@@ -135,20 +171,14 @@ export const useRemoveFromCart = () => {
     },
 
     onError: (error: unknown, _productId, context) => {
-      // Rollback React Query cache
       if (context?.previousData) {
         queryClient.setQueryData(CART_QUERY_KEY, context.previousData);
-        // Rollback Zustand store
         setItems(context.previousData.data.items);
       }
       const errorMsg =
         error instanceof Error ? error.message : "Lỗi khi xóa sản phẩm";
       setError(errorMsg);
     },
-
-    // Không gọi invalidateQueries ở onSuccess:
-    // Optimistic update đã đúng, không cần refetch gây lag.
-    // Chỉ sync lại nếu server trả data mới (xử lý ở onSettled nếu cần).
   });
 };
 
@@ -157,29 +187,27 @@ export const useRemoveFromCart = () => {
 export const useUpdateCartQuantity = () => {
   const queryClient = useQueryClient();
   const { updateQuantity, setError, setItems } = useCartStore();
+  const isGuest = useIsGuest();
 
   return useMutation({
-    mutationFn: ({
-      productId,
-      quantity,
-    }: {
-      productId: string;
-      quantity: number;
-    }) => cartService.updateQuantity(productId, quantity),
+    mutationFn: async ({ productId, quantity }: { productId: string; quantity: number }) => {
+      if (isGuest) {
+        useGuestCartStore.getState().updateQuantity(productId, quantity);
+        return;
+      }
+      await cartService.updateQuantity(productId, quantity);
+    },
 
     onMutate: async ({ productId, quantity }) => {
+      if (isGuest) return { previousData: undefined };
       await queryClient.cancelQueries({ queryKey: CART_QUERY_KEY });
-
-      // Snapshot để rollback nếu API lỗi
       const previousData =
         queryClient.getQueryData<CartQueryData>(CART_QUERY_KEY);
 
-      // [OPTIMISTIC] Cập nhật React Query cache — không trigger refetch
       queryClient.setQueryData<CartQueryData>(CART_QUERY_KEY, (old) =>
         patchQuantityInCache(old, productId, quantity),
       );
 
-      // [OPTIMISTIC] Cập nhật Zustand store — UI re-render ngay lập tức
       updateQuantity(productId, quantity);
       setError(null);
 
@@ -187,7 +215,6 @@ export const useUpdateCartQuantity = () => {
     },
 
     onError: (error: unknown, _variables, context) => {
-      // [ROLLBACK] Khôi phục cả React Query cache lẫn Zustand store
       if (context?.previousData) {
         queryClient.setQueryData(CART_QUERY_KEY, context.previousData);
         setItems(context.previousData.data.items);
@@ -196,10 +223,6 @@ export const useUpdateCartQuantity = () => {
         error instanceof Error ? error.message : "Lỗi khi cập nhật số lượng";
       setError(errorMsg);
     },
-
-    // FIX: Bỏ invalidateQueries ở onSuccess.
-    // Đây là nguyên nhân gây lag: onSuccess → refetch → setItems → re-render.
-    // Optimistic update đã xử lý đúng UI, server confirm là đủ.
   });
 };
 
@@ -208,11 +231,19 @@ export const useUpdateCartQuantity = () => {
 export const useClearCart = () => {
   const queryClient = useQueryClient();
   const { clearCart, setError, setItems } = useCartStore();
+  const isGuest = useIsGuest();
 
   return useMutation({
-    mutationFn: () => cartService.clearCart(),
+    mutationFn: async () => {
+      if (isGuest) {
+        useGuestCartStore.getState().clear();
+        return;
+      }
+      await cartService.clearCart();
+    },
 
     onMutate: async () => {
+      if (isGuest) return { previousData: undefined };
       await queryClient.cancelQueries({ queryKey: CART_QUERY_KEY });
       const previousData =
         queryClient.getQueryData<CartQueryData>(CART_QUERY_KEY);
@@ -241,13 +272,18 @@ export const useClearCart = () => {
 };
 
 // ─── Hook: Read cart state ────────────────────────────────────────────────────
+// Đã đăng nhập → giỏ server (Zustand cart.store); khách vãng lai → giỏ trình duyệt.
 
 export const useCart = () => {
-  const items = useCartStore((state) => state.items);
+  const isGuest = useIsGuest();
+  const serverItems = useCartStore((state) => state.items);
   const isLoading = useCartStore((state) => state.isLoading);
   const error = useCartStore((state) => state.error);
-  const total = useCartStore((state) => state.getTotal());
-  const itemCount = useCartStore((state) => state.getItemCount());
+  const guestItems = useGuestCartStore((state) => state.items);
 
-  return { items, total, itemCount, isLoading, error };
+  const items = isGuest ? guestItems : serverItems;
+  const total = items.reduce((acc, item) => acc + getEffectivePrice(item.product) * item.quantity, 0);
+  const itemCount = items.reduce((acc, item) => acc + item.quantity, 0);
+
+  return { items, total, itemCount, isLoading: isGuest ? false : isLoading, error, isGuest };
 };

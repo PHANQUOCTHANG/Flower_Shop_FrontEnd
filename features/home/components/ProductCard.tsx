@@ -10,26 +10,24 @@ import {
 } from "lucide-react";
 import { Product } from "@/features/products/types";
 import { useAddToCart } from "@/features/cart/hooks/useCart";
-import { useAuthStore } from "@/stores/auth.store";
 import { OptimizedImage } from "@/components/ui/OptimizedImage";
 import Alert from "@/components/ui/Alert";
 import { createPortal } from "react-dom";
 import { WishlistButton } from "@/features/wishlist/components/WishlistButton";
 import { getEffectivePrice, getStrikePrice, formatVnd } from "@/utils/price";
+import { getMaxPurchaseQty, isProductPurchasable } from "@/types/product";
 
 export default function ProductCard({ product }: { product: Product }) {
   const router = useRouter();
   const { mutateAsync: addToCart, isPending } = useAddToCart();
-  const isLogin = useAuthStore((state) => state.isAuthenticated);
-
   const [cartState, setCartState] = useState<"idle" | "picking" | "added">(
     "idle",
   );
   const [quantity, setQuantity] = useState(1);
   const [alert, setAlert] = useState<{ type: "error" | "success"; message: string } | null>(null);
 
-  const isOutOfStock = product.stockQuantity === 0;
-  const maxQty = product.stockQuantity || 99;
+  const isOutOfStock = !isProductPurchasable(product);
+  const maxQty = getMaxPurchaseQty(product);
 
   const discount = product.comparePrice
     ? Math.round(
@@ -42,10 +40,6 @@ export default function ProductCard({ product }: { product: Product }) {
 
   const handleOpenPicker = (e: React.MouseEvent) => {
     e.stopPropagation();
-    if (!isLogin) {
-      setAlert({ type: "error", message: "Vui lòng đăng nhập để thêm sản phẩm vào giỏ hàng" });
-      return;
-    }
     if (isOutOfStock) return;
     setQuantity(1);
     setCartState("picking");
@@ -54,16 +48,30 @@ export default function ProductCard({ product }: { product: Product }) {
   const handleConfirmAdd = async (e: React.MouseEvent) => {
     e.stopPropagation();
     try {
-      await addToCart({ productId: product.id, quantity });
+      await addToCart({
+        productId: product.id,
+        quantity,
+        product: {
+          id: product.id,
+          name: product.name,
+          slug: product.slug,
+          price: product.price,
+          salePrice: product.salePrice ?? undefined,
+          thumbnailUrl: product.thumbnailUrl ?? "",
+          stockQuantity: product.stockQuantity ?? null,
+          isAvailable: product.isAvailable,
+          status: product.status,
+        },
+      });
       setCartState("added");
       setAlert({ type: "success", message: "Thêm vào giỏ hàng thành công!" });
       setTimeout(() => {
         setCartState("idle");
         setQuantity(1);
       }, 2000);
-    } catch {
+    } catch (err) {
       setCartState("idle");
-      setAlert({ type: "error", message: "Có lỗi xảy ra khi thêm vào giỏ hàng" });
+      setAlert({ type: "error", message: err instanceof Error ? err.message : "Có lỗi xảy ra khi thêm vào giỏ hàng" });
     }
   };
 

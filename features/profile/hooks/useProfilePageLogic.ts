@@ -10,18 +10,16 @@ import { ORDERS_PAGE_LIMIT } from "@/features/profile/constants/profile.constant
 
 export interface ReviewModalState {
   isOpen: boolean;
-  productId: string;
+  orderItemId: string;
   productName: string;
   productImage?: string;
-  orderId: string;
 }
 
 export const INITIAL_REVIEW_MODAL: ReviewModalState = {
   isOpen: false,
-  productId: "",
+  orderItemId: "",
   productName: "",
   productImage: undefined,
-  orderId: "",
 };
 
 export function useProfilePageLogic() {
@@ -147,19 +145,10 @@ export function useProfilePageLogic() {
     router.replace(`/profile?${params.toString()}`, { scroll: false });
   }, [router, searchParams]);
 
-  // Mở modal đánh giá sản phẩm
-  const handleReviewClick = useCallback(
-    (productId: string, productName: string, productImage?: string) => {
-      setReviewModal({
-        isOpen: true,
-        productId,
-        productName,
-        productImage,
-        orderId: selectedOrderId || "",
-      });
-    },
-    [selectedOrderId],
-  );
+  // Mở modal đánh giá cho một dòng đơn
+  const handleReviewClick = useCallback((orderItemId: string, productName: string, productImage?: string) => {
+    setReviewModal({ isOpen: true, orderItemId, productName, productImage });
+  }, []);
 
   // Xác nhận đăng xuất
   const confirmLogout = useCallback(async () => {

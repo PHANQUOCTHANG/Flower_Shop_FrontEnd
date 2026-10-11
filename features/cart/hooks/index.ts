@@ -7,4 +7,5 @@ export {
   useUpdateCartQuantity,
   useClearCart,
   useCart,
+  useMergeGuestCart,
 } from "./useCart";

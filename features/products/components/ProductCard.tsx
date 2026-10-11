@@ -5,16 +5,15 @@ import { Product } from "@/features/products/types";
 import { Bolt, Heart, ShoppingCart, Check, Plus, Minus } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useAddToCart } from "@/features/cart/hooks/useCart";
-import { useAuthStore } from "@/stores/auth.store";
 import { OptimizedImage } from "@/components/ui/OptimizedImage";
 import Alert from "@/components/ui/Alert";
 import { createPortal } from "react-dom";
 import { WishlistButton } from "@/features/wishlist/components/WishlistButton";
 import { getEffectivePrice, getStrikePrice, getDiscountPercent, formatVnd } from "@/utils/price";
+import { getMaxPurchaseQty, isProductPurchasable } from "@/types/product";
 
 // Hằng số
 const INITIAL_QUANTITY = 1;
-const MAX_DEFAULT_QUANTITY = 99;
 const SHOW_ADDED_TIMEOUT = 2000; // 2 giây hiển thị "Đã thêm"
 const DROPDOWN_SIZE_COMPACT = 8;
 const DROPDOWN_SIZE_DEFAULT = 10;
@@ -133,7 +132,6 @@ export const ProductCard = ({
 }: ProductCardProps) => {
   const router = useRouter();
   const { mutateAsync: addToCart, isPending } = useAddToCart();
-  const isLogin = useAuthStore((state) => state.isAuthenticated);
 
   // State
   const [cartState, setCartState] = useState<CartState>("idle");
@@ -145,24 +143,16 @@ export const ProductCard = ({
   const strikePrice = getStrikePrice(product);
   const discount = getDiscountPercent(product);
 
-  // Tính toán trạng thái kho hàng
-  const isLowStock =
-    product.stockQuantity > 0 &&
-    product.lowStockThreshold &&
-    product.stockQuantity <= product.lowStockThreshold;
-  const isOutOfStock = product.stockQuantity === 0;
-  const maxQuantity = product.stockQuantity || MAX_DEFAULT_QUANTITY;
+  // Trạng thái kho hàng (còn hàng do admin bật/tắt + tồn kho nếu có theo dõi)
+  const isOutOfStock = !isProductPurchasable(product);
+  const isLowStock = !isOutOfStock && product.stockQuantity != null && product.stockQuantity <= 5;
+  const maxQuantity = getMaxPurchaseQty(product);
 
   // Xử lý sự kiện giỏ hàng
 
-  // Bước 1: Mở bộ chọn số lượng
+  // Bước 1: Mở bộ chọn số lượng (khách vãng lai cũng thêm được — giỏ lưu trình duyệt)
   const handleOpenPicker = (e: React.MouseEvent) => {
     e.stopPropagation();
-    // Hiển thị thông báo nếu chưa đăng nhập thay vì chuyển hướng
-    if (!isLogin) {
-      setAlert({ type: "error", message: "Vui lòng đăng nhập để thêm sản phẩm vào giỏ hàng" });
-      return;
-    }
     // Không mở picker nếu hết hàng
     if (isOutOfStock) return;
     setQuantity(INITIAL_QUANTITY);
@@ -173,8 +163,22 @@ export const ProductCard = ({
   const handleConfirmAdd = async (e: React.MouseEvent) => {
     e.stopPropagation();
     try {
-      // Gọi API thêm vào giỏ
-      await addToCart({ productId: product.id, quantity });
+      // Gọi API thêm vào giỏ (kèm ảnh chụp sản phẩm cho giỏ khách vãng lai)
+      await addToCart({
+        productId: product.id,
+        quantity,
+        product: {
+          id: product.id,
+          name: product.name,
+          slug: product.slug,
+          price: product.price,
+          salePrice: product.salePrice ?? undefined,
+          thumbnailUrl: product.thumbnailUrl ?? "",
+          stockQuantity: product.stockQuantity ?? null,
+          isAvailable: product.isAvailable,
+          status: product.status,
+        },
+      });
       // Hiển thị trạng thái "đã thêm"
       setCartState("added");
       // Quay lại trạng thái ban đầu sau khoảng thời gian
@@ -182,9 +186,10 @@ export const ProductCard = ({
         setCartState("idle");
         setQuantity(INITIAL_QUANTITY);
       }, SHOW_ADDED_TIMEOUT);
-    } catch {
+    } catch (err) {
       // Reset trạng thái nếu lỗi
       setCartState("idle");
+      setAlert({ type: "error", message: err instanceof Error ? err.message : "Không thêm được vào giỏ" });
     }
   };
 

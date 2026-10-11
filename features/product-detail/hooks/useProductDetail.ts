@@ -22,17 +22,28 @@ export const useProductDetail = (params?: { slug?: string; id?: string }) => {
     enabled: !!productQuery.data?.product?.categories[0]?.slug,
   });
 
-  // Mutation thêm vào giỏ hàng
-  const { mutate: addToCart, isPending: isAddingToCart } = useAddToCart();
+  // Mutation thêm vào giỏ hàng (có ảnh chụp sản phẩm cho giỏ khách vãng lai)
+  const { mutateAsync: addToCart, isPending: isAddingToCart } = useAddToCart();
 
-  const handleAddToCart = (quantity: number = 1) => {
+  const handleAddToCart = async (quantity: number = 1) => {
     const product = productQuery.data?.product;
-    if (!product) return;
+    if (!product?.id) return;
 
-    const productId = product.id || product.slug || "";
-    if (!productId) return;
-
-    addToCart({ productId, quantity });
+    await addToCart({
+      productId: product.id,
+      quantity,
+      product: {
+        id: product.id,
+        name: product.name,
+        slug: product.slug,
+        price: product.price,
+        salePrice: product.salePrice ?? undefined,
+        thumbnailUrl: product.thumbnailUrl ?? "",
+        stockQuantity: product.stockQuantity ?? null,
+        isAvailable: product.isAvailable,
+        status: product.status,
+      },
+    });
   };
 
   // Loại bỏ chính sản phẩm đang xem khỏi danh sách liên quan

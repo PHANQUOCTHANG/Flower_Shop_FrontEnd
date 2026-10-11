@@ -15,10 +15,10 @@ import { OptimizedImage } from "@/components/ui/OptimizedImage";
 interface ReviewFormModalProps {
   isOpen: boolean;
   onClose: () => void;
-  productId: string;
+  // Dòng đơn được đánh giá (mỗi dòng một lần)
+  orderItemId: string;
   productName: string;
   productImage?: string;
-  orderId: string;
   onSuccess?: () => void;
 }
 
@@ -32,10 +32,9 @@ interface LocalFile {
 export const ReviewFormModal: React.FC<ReviewFormModalProps> = ({
   isOpen,
   onClose,
-  productId,
+  orderItemId,
   productName,
   productImage,
-  orderId,
   onSuccess,
 }) => {
   const [rating, setRating] = useState(5);
@@ -115,8 +114,7 @@ export const ReviewFormModal: React.FC<ReviewFormModalProps> = ({
 
     createReview(
       {
-        productId,
-        orderId: orderId || undefined,
+        orderItemId,
         rating,
         content: content.trim() || undefined,
         files: localFiles.map((f) => f.file),

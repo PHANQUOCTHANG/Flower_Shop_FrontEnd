@@ -131,10 +131,9 @@ export default function UserAccountContent() {
       <ReviewFormModal
         isOpen={state.reviewModal.isOpen}
         onClose={() => actions.setReviewModal(INITIAL_REVIEW_MODAL)}
-        productId={state.reviewModal.productId}
+        orderItemId={state.reviewModal.orderItemId}
         productName={state.reviewModal.productName}
         productImage={state.reviewModal.productImage}
-        orderId={state.reviewModal.orderId}
         onSuccess={actions.handleRefresh}
       />
 

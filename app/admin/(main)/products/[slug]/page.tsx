@@ -69,6 +69,8 @@ export default function ProductDetailPage() {
     price,
     comparePrice,
     sku,
+    isAvailable,
+    stockQuantity,
     categories,
     selectedCategoryIds,
     images,
@@ -87,6 +89,8 @@ export default function ProductDetailPage() {
     setPrice,
     setComparePrice,
     setSku,
+    setIsAvailable,
+    setStockQuantity,
     setDeletedImageIds,
     setSelectedCategoryIds,
     addFiles,
@@ -148,6 +152,8 @@ export default function ProductDetailPage() {
           );
         if (sku.trim()) formDataToSend.append("sku", sku.trim());
         formDataToSend.append("status", status);
+        formDataToSend.append("isAvailable", isAvailable ? "true" : "false");
+        formDataToSend.append("stockQuantity", stockQuantity.trim());
 
         // Thêm categories
         selectedCategoryIds.forEach((id) => {
@@ -333,6 +339,10 @@ export default function ProductDetailPage() {
           <ProductDetailSidebar
             status={status}
             onStatusChange={setStatus}
+            isAvailable={isAvailable}
+            onIsAvailableChange={setIsAvailable}
+            stockQuantity={stockQuantity}
+            onStockQuantityChange={setStockQuantity}
             categories={categories}
             selectedCategoryIds={selectedCategoryIds}
             onSelectCategory={handleSelectCategory}

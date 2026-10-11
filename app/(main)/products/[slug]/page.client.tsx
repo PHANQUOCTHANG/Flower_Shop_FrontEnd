@@ -77,6 +77,9 @@ export default function ProductDetailClient() {
                 onQuantityChange={actions.handleQuantityChange}
                 onAddToCart={actions.handleAddToCart}
                 isLoading={state.isAdding}
+          isAvailable={state.isAvailable}
+          maxQuantity={state.maxQuantity}
+          stockQuantity={state.product?.stockQuantity ?? null}
               />
 
               {/* Huy hiệu cam kết chất lượng */}

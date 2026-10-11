@@ -3,17 +3,13 @@
 import React from "react";
 import { Breadcrumbs } from "@/components/ui/Breadcrumbs";
 import Alert from "@/components/ui/Alert";
-import {
-  CheckoutForm,
-  CheckoutSidebar,
-  CheckoutFooter,
-} from "@/features/checkout/components";
+import { CheckoutForm, CheckoutSidebar, CheckoutFooter } from "@/features/checkout/components";
 import { useCheckoutPageLogic } from "@/features/checkout/hooks/useCheckoutPageLogic";
 import { CHECKOUT_CONFIG } from "@/features/checkout/constants/checkoutConfig";
 
 /**
  * CheckoutPageClient: Trang Checkout chính
- * Hiển thị form thanh toán, sidebar tóm tắt đơn hàng
+ * Form bên trái, tổng kết (server tính) bên phải.
  */
 export default function CheckoutPageClient() {
   const { state, actions } = useCheckoutPageLogic();
@@ -26,7 +22,6 @@ export default function CheckoutPageClient() {
         pointerEvents: state.isNavigating ? "none" : "auto",
       }}
     >
-      {/* Alert Notification */}
       {state.showAlert && (
         <div className="fixed top-24 right-6 z-50 max-w-md">
           <Alert
@@ -35,16 +30,13 @@ export default function CheckoutPageClient() {
             onClose={() => actions.setShowAlert(false)}
             autoClose={state.alertType === "error"}
             duration={
-              state.alertType === "error"
-                ? CHECKOUT_CONFIG.ALERT_DURATION_ERROR
-                : CHECKOUT_CONFIG.ALERT_DURATION_SUCCESS
+              state.alertType === "error" ? CHECKOUT_CONFIG.ALERT_DURATION_ERROR : CHECKOUT_CONFIG.ALERT_DURATION_SUCCESS
             }
           />
         </div>
       )}
 
       <main className="max-w-[1200px] mx-auto px-4 sm:px-6 py-6 sm:py-10">
-        {/* Breadcrumbs Navigation */}
         <div className="mb-6">
           <Breadcrumbs
             items={[
@@ -55,42 +47,16 @@ export default function CheckoutPageClient() {
           />
         </div>
 
-        {/* Main Layout: Form + Sidebar */}
         <div className="flex flex-col lg:flex-row gap-8 items-start">
-          {/* Left: Checkout Form */}
           <div className="flex-1 w-full space-y-8">
-            <CheckoutForm
-              name={state.name}
-              shippingPhone={state.shippingPhone}
-              shippingAddress={state.shippingAddress}
-              note={state.note}
-              paymentMethod={state.paymentMethod}
-              errors={state.errors}
-              selectedAddressId={state.selectedAddressId}
-              onNameChange={actions.setName}
-              onShippingPhoneChange={actions.setShippingPhone}
-              onShippingAddressChange={actions.setShippingAddress}
-              onNoteChange={actions.setNote}
-              onPaymentMethodChange={actions.setPaymentMethod}
-              onAddressSelect={actions.handleAddressSelect}
-            />
+            <CheckoutForm state={state} actions={actions} />
           </div>
-
-          {/* Right: Order Summary Sidebar */}
           <div className="w-full lg:w-[420px]">
-            <CheckoutSidebar
-              cartItems={state.cartItems || []}
-              subtotal={state.cartTotal}
-              total={state.cartTotal}
-              isLoading={state.isCreatingOrder}
-              onConfirmOrder={actions.handleConfirmOrder}
-              paymentMethod={state.paymentMethod}
-            />
+            <CheckoutSidebar state={state} actions={actions} />
           </div>
         </div>
       </main>
 
-      {/* Footer */}
       <CheckoutFooter />
     </div>
   );

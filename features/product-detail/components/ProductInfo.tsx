@@ -53,20 +53,31 @@ export const ProductInfo: React.FC<ProductInfoProps> = ({ product }) => {
         )}
       </div>
 
-      {/* Rating placeholder */}
+      {/* Đánh giá & đã bán — số thật từ server */}
       <div className="flex items-center gap-2">
-        <div className="flex items-center gap-0.5">
-          {[1, 2, 3, 4, 5].map((s) => (
-            <Star
-              key={s}
-              className="w-4 h-4 fill-amber-400 text-amber-400"
-              strokeWidth={0}
-            />
-          ))}
-        </div>
-        <span className="text-sm text-gray-500 font-medium">5.0</span>
-        <span className="text-gray-300 text-sm">·</span>
-        <span className="text-sm text-gray-400">Đã bán 200+</span>
+        {product.ratingCount > 0 ? (
+          <>
+            <div className="flex items-center gap-0.5">
+              {[1, 2, 3, 4, 5].map((s) => (
+                <Star
+                  key={s}
+                  className={`w-4 h-4 ${s <= Math.round(product.ratingAvg) ? "fill-amber-400 text-amber-400" : "fill-gray-200 text-gray-200"}`}
+                  strokeWidth={0}
+                />
+              ))}
+            </div>
+            <span className="text-sm text-gray-500 font-medium">{Number(product.ratingAvg).toFixed(1)}</span>
+            <span className="text-sm text-gray-400">({product.ratingCount} đánh giá)</span>
+          </>
+        ) : (
+          <span className="text-sm text-gray-400">Chưa có đánh giá</span>
+        )}
+        {product.soldCount > 0 && (
+          <>
+            <span className="text-gray-300 text-sm">·</span>
+            <span className="text-sm text-gray-400">Đã bán {product.soldCount}</span>
+          </>
+        )}
       </div>
 
       {/* Giá */}

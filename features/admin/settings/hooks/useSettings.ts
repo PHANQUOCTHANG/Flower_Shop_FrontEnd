@@ -1,6 +1,7 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { settingsService } from "../services/settingsService";
 import { SystemSettings } from "../types/settings.types";
+import { getErrorMessage } from "@/utils/httpError";
 
 export const useAdminSettings = () => {
   const [settings, setSettings] = useState<SystemSettings | null>(null);
@@ -8,35 +9,32 @@ export const useAdminSettings = () => {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const fetchSettings = async () => {
+  const fetchSettings = useCallback(async () => {
     try {
       setLoading(true);
       setError(null);
-      const data = await settingsService.getAllSettings();
+      // Admin đọc toàn bộ khoá (kể cả khoá không công khai)
+      const data = await settingsService.getAdminSettings();
       setSettings(data);
-    } catch (error: any) {
-      setError(error?.message || "Failed to load settings");
+    } catch (err: unknown) {
+      setError(getErrorMessage(err, "Không tải được cấu hình"));
     } finally {
       setLoading(false);
     }
-  };
-
-  useEffect(() => {
-    fetchSettings();
   }, []);
 
-  const updateSetting = async (key: keyof SystemSettings, value: any) => {
+  useEffect(() => {
+    void fetchSettings();
+  }, [fetchSettings]);
+
+  const updateSetting = async (key: keyof SystemSettings, value: unknown) => {
     try {
       setSaving(true);
-      await settingsService.updateSetting(key, value);
-      // Update local state
-      setSettings((prev) => {
-        if (!prev) return prev;
-        return { ...prev, [key]: value };
-      });
-      return { success: true };
-    } catch (error: any) {
-      return { success: false, message: error?.message || "Failed to update setting" };
+      const saved = await settingsService.updateSetting(key, value);
+      setSettings((prev) => (prev ? { ...prev, [key]: saved ?? value } : prev));
+      return { success: true as const };
+    } catch (err: unknown) {
+      return { success: false as const, message: getErrorMessage(err, "Cập nhật thất bại") };
     } finally {
       setSaving(false);
     }
@@ -48,6 +46,6 @@ export const useAdminSettings = () => {
     saving,
     error,
     updateSetting,
-    refetch: fetchSettings
+    refetch: fetchSettings,
   };
 };

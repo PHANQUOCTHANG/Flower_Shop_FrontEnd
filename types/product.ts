@@ -35,8 +35,14 @@ export interface Product {
   comparePrice: number | null;
   costPrice?: number | null;
   sku: string | null;
-  stockQuantity: number;
+  // Còn hàng (admin bật/tắt) và tồn kho (null = không theo dõi)
+  isAvailable: boolean;
+  stockQuantity: number | null;
   lowStockThreshold?: number | null;
+  // Thống kê thật từ đánh giá / đơn hoàn tất
+  ratingAvg: number;
+  ratingCount: number;
+  soldCount: number;
   thumbnailUrl: string | null;
   metaTitle?: string | null;
   metaDescription?: string | null;
@@ -70,6 +76,15 @@ export interface Review {
 }
 
 export type ViewMode = "grid" | "list";
+
+// Sản phẩm còn mua được không (ngừng bán / tạm hết / hết tồn)
+export const isProductPurchasable = (p: Pick<Product, "isAvailable" | "stockQuantity" | "status">): boolean =>
+  p.status === "active" && p.isAvailable !== false && (p.stockQuantity == null || p.stockQuantity > 0);
+
+// Số lượng tối đa có thể mua (tồn kho hoặc giới hạn mỗi dòng giỏ)
+export const MAX_QTY_PER_LINE = 50;
+export const getMaxPurchaseQty = (p: Pick<Product, "stockQuantity">): number =>
+  p.stockQuantity == null ? MAX_QTY_PER_LINE : Math.min(MAX_QTY_PER_LINE, Math.max(0, p.stockQuantity));
 
 export const PRODUCTS_CONFIG = {
   ITEMS_PER_PAGE: 6,

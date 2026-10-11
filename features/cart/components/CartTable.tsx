@@ -2,7 +2,7 @@ import React from "react";
 import { Trash2 } from "lucide-react";
 import { formatCurrency } from "@/utils/format";
 import { getEffectivePrice, hasActiveSale } from "@/utils/price";
-import { CartItemResponse } from "@/features/cart/types/cart";
+import { CartItemResponse, isCartProductAvailable } from "@/features/cart/types/cart";
 import { QuantityControl } from "@/features/cart/components/QuantityControl";
 import { OptimizedImage } from "@/components/ui/OptimizedImage";
 
@@ -51,6 +51,15 @@ export const CartTable: React.FC<CartTableProps> = ({
  <p className="text-sm font-bold text-gray-900 leading-snug mb-1">
  {item.product.name}
  </p>
+ {!isCartProductAvailable(item.product) ? (
+ <span className="inline-block text-[11px] font-bold text-red-600 bg-red-50 border border-red-100 px-2 py-0.5 rounded">
+ Hết hàng / ngừng bán
+ </span>
+ ) : item.product.stockQuantity != null && item.product.stockQuantity < item.quantity ? (
+ <span className="inline-block text-[11px] font-bold text-amber-700 bg-amber-50 border border-amber-100 px-2 py-0.5 rounded">
+ Chỉ còn {item.product.stockQuantity}
+ </span>
+ ) : null}
  </div>
  </div>
  </td>
@@ -71,6 +80,7 @@ export const CartTable: React.FC<CartTableProps> = ({
  <QuantityControl
  quantity={item.quantity}
  productId={item.product.id}
+ max={item.product.stockQuantity == null ? 50 : Math.min(50, Math.max(1, item.product.stockQuantity))}
  onUpdateQuantity={onUpdateQuantity}
  variant="desktop"
  />

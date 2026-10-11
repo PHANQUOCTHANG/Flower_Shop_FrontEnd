@@ -2,7 +2,9 @@
 
 import React from "react";
 import { Instagram, Mail, Facebook, MapPin, Phone, ChevronRight } from "lucide-react";
+import Link from "next/link";
 import { useSettingStore } from "@/stores/setting.store";
+import { POLICY_LINKS } from "@/features/policies/policyPages";
 
 // Tự định nghĩa SVG cho TikTok và Zalo (do lucide-react có thể không hỗ trợ)
 const TiktokIcon = () => (
@@ -85,12 +87,12 @@ export default function Footer() {
                 Liên kết nhanh
               </h5>
               <ul className="space-y-3 text-sm font-medium text-slate-500">
-                {["Trang chủ", "Hướng dẫn mua hàng", "Chính sách đổi trả", "Câu hỏi thường gặp (FAQ)"].map((item) => (
-                  <li key={item}>
-                    <a className="hover:text-[#13ec5b] transition-colors flex items-center gap-2 group" href="#">
+                {[{ href: "/", label: "Trang chủ" }, { href: "/products", label: "Sản phẩm" }, ...POLICY_LINKS].map((item) => (
+                  <li key={item.href}>
+                    <Link className="hover:text-[#13ec5b] transition-colors flex items-center gap-2 group" href={item.href}>
                       <span className="w-0 h-0.5 bg-[#13ec5b] transition-all group-hover:w-3"></span>
-                      {item}
-                    </a>
+                      {item.label}
+                    </Link>
                   </li>
                 ))}
               </ul>
